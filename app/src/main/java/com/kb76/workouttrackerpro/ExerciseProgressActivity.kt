@@ -1,0 +1,377 @@
+package com.kb76.workouttrackerpro
+
+import android.graphics.Color
+import android.os.Bundle
+import android.view.MenuItem
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.github.mikephil.charting.charts.LineChart
+import com.github.mikephil.charting.components.XAxis
+import com.github.mikephil.charting.data.Entry
+import com.github.mikephil.charting.data.LineData
+import com.github.mikephil.charting.data.LineDataSet
+import com.github.mikephil.charting.formatter.ValueFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.*
+
+class ExerciseProgressActivity : AppCompatActivity() {
+
+    private lateinit var chart: LineChart
+    private lateinit var exerciseSpinner: Spinner
+    private lateinit var repFilterSpinner: Spinner
+    private lateinit var timePeriodSpinner: Spinner
+    private lateinit var statsContainer: View
+    private lateinit var prValueText: TextView
+    private lateinit var trendValueText: TextView
+    private lateinit var frequencyValueText: TextView
+
+    private lateinit var db: WorkoutDatabase
+    private var allExercises = listOf<String>()
+    private var currentExercise: String = ""
+    private var currentRepFilter: Int = 1
+    private var currentDaysPeriod: Int = -1 // -1 = all time
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_exercise_progress)
+
+        // Setup toolbar
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        supportActionBar?.title = "Exercise Progress"
+
+        // Initialize database
+        db = WorkoutDatabase.getDatabase(this, lifecycleScope)
+
+        // Initialize views
+        chart = findViewById(R.id.progressChart)
+        exerciseSpinner = findViewById(R.id.exerciseSpinner)
+        repFilterSpinner = findViewById(R.id.repFilterSpinner)
+        timePeriodSpinner = findViewById(R.id.timePeriodSpinner)
+        statsContainer = findViewById(R.id.statsContainer)
+        prValueText = findViewById(R.id.prValueText)
+        trendValueText = findViewById(R.id.trendValueText)
+        frequencyValueText = findViewById(R.id.frequencyValueText)
+
+        // Setup chart
+        setupChart()
+
+        // Load exercises and setup spinners
+        loadExercises()
+        setupSpinners()
+
+        // Get exercise from intent if provided
+        val exerciseName = intent.getStringExtra("EXERCISE_NAME")
+        if (exerciseName != null && allExercises.contains(exerciseName)) {
+            val position = allExercises.indexOf(exerciseName)
+            exerciseSpinner.setSelection(position)
+        }
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        return when (item.itemId) {
+            android.R.id.home -> {
+                finish()
+                true
+            }
+            else -> super.onOptionsItemSelected(item)
+        }
+    }
+
+    private fun setupChart() {
+        chart.apply {
+            description.isEnabled = false
+            setTouchEnabled(true)
+            isDragEnabled = true
+            setScaleEnabled(true)
+            setPinchZoom(true)
+            setDrawGridBackground(false)
+
+            // X-axis (dates)
+            xAxis.apply {
+                position = XAxis.XAxisPosition.BOTTOM
+                setDrawGridLines(true)
+                granularity = 1f
+                textColor = Color.GRAY
+            }
+
+            // Left Y-axis (weight)
+            axisLeft.apply {
+                setDrawGridLines(true)
+                textColor = Color.GRAY
+                axisMinimum = 0f
+            }
+
+            // Right Y-axis (disable)
+            axisRight.isEnabled = false
+
+            // Legend
+            legend.isEnabled = false
+        }
+    }
+    private fun loadExercises() {
+        lifecycleScope.launch {
+            allExercises = withContext(Dispatchers.IO) {
+                db.workoutDao().getUniqueExerciseNames()
+            }
+        }
+    }
+
+    private fun setupSpinners() {
+        // Exercise spinner
+        lifecycleScope.launch {
+            val exercises = withContext(Dispatchers.IO) {
+                db.workoutDao().getUniqueExerciseNames()
+            }
+            allExercises = exercises
+
+            val exerciseAdapter = ArrayAdapter(
+                this@ExerciseProgressActivity,
+                android.R.layout.simple_spinner_item,
+                exercises
+            )
+            exerciseAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            exerciseSpinner.adapter = exerciseAdapter
+
+            exerciseSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    currentExercise = allExercises[position]
+                    updateChart()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+
+            // Set initial selection from intent
+            val exerciseName = intent.getStringExtra("EXERCISE_NAME")
+            if (exerciseName != null && exercises.contains(exerciseName)) {
+                val position = exercises.indexOf(exerciseName)
+                exerciseSpinner.setSelection(position)
+            }
+        }
+
+        // Rep filter spinner
+        val repFilters = listOf("1+ Reps", "3+ Reps", "5+ Reps", "8+ Reps", "10+ Reps")
+        val repAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, repFilters)
+        repAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        repFilterSpinner.adapter = repAdapter
+
+        // Set initial selection from intent (passed from Trends & PRs)
+        val initialMinReps = intent.getIntExtra("MIN_REPS", 1)
+        val repPosition = when(initialMinReps) {
+            1 -> 0
+            3 -> 1
+            5 -> 2
+            8 -> 3
+            10 -> 4
+            else -> 0
+        }
+        repFilterSpinner.setSelection(repPosition)
+
+        repFilterSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                currentRepFilter = when(position) {
+                    0 -> 1
+                    1 -> 3
+                    2 -> 5
+                    3 -> 8
+                    4 -> 10
+                    else -> 1
+                }
+                updateChart()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        // Time period spinner
+        val timePeriods = listOf("Last 30 Days", "Last 90 Days", "Last 6 Months", "All Time")
+        val timeAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, timePeriods)
+        timeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        timePeriodSpinner.adapter = timeAdapter
+
+        // Set initial selection from intent (passed from Trends & PRs)
+        val initialTimePeriod = intent.getIntExtra("TIME_PERIOD", 3)
+        val timePosition = when(initialTimePeriod) {
+            0 -> 0  // This Week -> Last 30 Days
+            1 -> 0  // This Month -> Last 30 Days
+            2 -> 1  // Last 90 Days -> Last 90 Days
+            else -> 3  // Default to All Time
+        }
+        timePeriodSpinner.setSelection(timePosition)
+
+        timePeriodSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                currentDaysPeriod = when(position) {
+                    0 -> 30
+                    1 -> 90
+                    2 -> 180
+                    3 -> -1 // All time
+                    else -> -1
+                }
+                updateChart()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun updateChart() {
+        if (currentExercise.isEmpty()) {
+            statsContainer.visibility = View.GONE
+            return
+        }
+
+        lifecycleScope.launch {
+            val dataPoints = withContext(Dispatchers.IO) {
+                loadExerciseData(currentExercise, currentRepFilter, currentDaysPeriod)
+            }
+
+            if (dataPoints.isEmpty()) {
+                statsContainer.visibility = View.GONE
+                chart.clear()
+                chart.invalidate()
+                return@launch
+            }
+
+            statsContainer.visibility = View.VISIBLE
+
+            // Create chart entries
+            val actualWeightEntries = mutableListOf<Entry>()
+            val estimated1RMEntries = mutableListOf<Entry>()
+
+            dataPoints.forEachIndexed { index, point ->
+                actualWeightEntries.add(Entry(index.toFloat(), point.weight))
+                val estimated1RM = calculate1RM(point.weight, point.reps)
+                estimated1RMEntries.add(Entry(index.toFloat(), estimated1RM))
+            }
+
+            // Create datasets
+            val actualDataSet = LineDataSet(actualWeightEntries, "Actual Weight").apply {
+                color = Color.parseColor("#2196F3") // Blue
+                setCircleColor(Color.parseColor("#2196F3"))
+                lineWidth = 2f
+                circleRadius = 4f
+                setDrawValues(false)
+                mode = LineDataSet.Mode.LINEAR
+            }
+
+            val estimated1RMDataSet = LineDataSet(estimated1RMEntries, "Estimated 1RM").apply {
+                color = Color.parseColor("#FF9800") // Orange
+                setCircleColor(Color.parseColor("#FF9800"))
+                lineWidth = 2f
+                circleRadius = 4f
+                setDrawValues(false)
+                mode = LineDataSet.Mode.LINEAR
+                enableDashedLine(10f, 5f, 0f)
+            }
+
+            val lineData = LineData(actualDataSet, estimated1RMDataSet)
+            chart.data = lineData
+
+            // Format X-axis with dates
+            chart.xAxis.valueFormatter = object : ValueFormatter() {
+                private val dateFormat = SimpleDateFormat("MMM dd", Locale.getDefault())
+                override fun getFormattedValue(value: Float): String {
+                    val index = value.toInt()
+                    return if (index >= 0 && index < dataPoints.size) {
+                        dateFormat.format(Date(dataPoints[index].date))
+                    } else {
+                        ""
+                    }
+                }
+            }
+
+            chart.invalidate()
+
+            // Update stats
+            updateStats(dataPoints)
+        }
+    }
+
+    private suspend fun loadExerciseData(exerciseName: String, minReps: Int, daysPeriod: Int): List<DataPoint> {
+        return withContext(Dispatchers.IO) {
+            val endDate = System.currentTimeMillis()
+            val startDate = if (daysPeriod > 0) {
+                val calendar = Calendar.getInstance()
+                calendar.add(Calendar.DAY_OF_YEAR, -daysPeriod)
+                calendar.timeInMillis
+            } else {
+                0L // All time
+            }
+
+            // Get all workouts in range
+            val workouts = db.workoutDao().getWorkoutsInRange(startDate, endDate)
+            val dataPoints = mutableListOf<DataPoint>()
+
+            for (workout in workouts) {
+                val exercises = db.workoutDao().getExercisesForWorkout(workout.id)
+                val matchingExercise = exercises.firstOrNull { it.exerciseName == exerciseName } ?: continue
+
+                val sets = db.workoutDao().getSetsForExercise(matchingExercise.id)
+                val bestSet = sets
+                    .filter { it.reps >= minReps }
+                    .maxByOrNull { it.weight }
+
+                if (bestSet != null) {
+                    dataPoints.add(DataPoint(workout.date, bestSet.weight, bestSet.reps))
+                }
+            }
+
+            dataPoints.sortedBy { it.date }
+        }
+    }
+
+    private fun calculate1RM(weight: Float, reps: Int): Float {
+        // Epley formula: 1RM = weight * (1 + reps / 30)
+        if (reps == 1) return weight
+        return weight * (1 + reps / 30f)
+    }
+
+    private fun updateStats(dataPoints: List<DataPoint>) {
+        if (dataPoints.isEmpty()) return
+
+        // PR (Personal Record) - highest weight
+        val pr = dataPoints.maxByOrNull { it.weight }?.weight ?: 0f
+        prValueText.text = String.format("%.1f lbs", pr)
+
+        // Trend - compare recent average to older average
+        val trend = if (dataPoints.size >= 4) {
+            val recentPoints = dataPoints.takeLast(dataPoints.size / 2)
+            val olderPoints = dataPoints.take(dataPoints.size / 2)
+            val recentAvg = recentPoints.map { it.weight }.average()
+            val olderAvg = olderPoints.map { it.weight }.average()
+            val percentChange = ((recentAvg - olderAvg) / olderAvg * 100)
+            if (percentChange > 0) {
+                trendValueText.setTextColor(Color.parseColor("#4CAF50")) // Green
+                "↑ %.1f%%".format(percentChange)
+            } else {
+                trendValueText.setTextColor(Color.parseColor("#F44336")) // Red
+                "↓ %.1f%%".format(Math.abs(percentChange))
+            }
+        } else {
+            "Not enough data"
+        }
+        trendValueText.text = trend
+
+        // Frequency - average days between workouts
+        val frequency = if (dataPoints.size >= 2) {
+            val totalDays = (dataPoints.last().date - dataPoints.first().date) / (1000 * 60 * 60 * 24)
+            val avgDays = totalDays.toFloat() / (dataPoints.size - 1)
+            "Every %.1f days".format(avgDays)
+        } else {
+            "N/A"
+        }
+        frequencyValueText.text = frequency
+    }
+
+    data class DataPoint(
+        val date: Long,
+        val weight: Float,
+        val reps: Int
+    )
+}

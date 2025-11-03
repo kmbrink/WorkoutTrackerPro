@@ -1,0 +1,331 @@
+package com.kb76.workouttrackerpro
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface WorkoutDao {
+    @Insert
+    suspend fun insertWorkout(workout: Workout): Long
+
+    @Insert
+    suspend fun insertExercise(exercise: Exercise): Long
+
+    @Insert
+    suspend fun insertSet(set: ExerciseSet)
+
+    @Insert
+    suspend fun insertExerciseName(name: ExerciseName)
+
+    @Query("SELECT * FROM workouts ORDER BY date DESC")
+    fun getAllWorkouts(): Flow<List<Workout>>
+
+    @Query("SELECT * FROM exercises WHERE workoutId = :workoutId")
+    suspend fun getExercisesForWorkout(workoutId: Long): List<Exercise>
+
+    @Query("SELECT * FROM exercise_sets WHERE exerciseId = :exerciseId ORDER BY setNumber")
+    suspend fun getSetsForExercise(exerciseId: Long): List<ExerciseSet>
+
+    @Query("SELECT * FROM exercise_names ORDER BY fullName")
+    fun getAllExerciseNames(): Flow<List<ExerciseName>>
+
+    @Delete
+    suspend fun deleteWorkout(workout: Workout)
+
+    @Delete
+    suspend fun deleteExerciseName(name: ExerciseName)
+
+    @Update
+    suspend fun updateExercise(exercise: Exercise)
+
+    @Update
+    suspend fun updateSet(set: ExerciseSet)
+
+    @Update
+    suspend fun updateWorkout(workout: Workout)
+
+    @Delete
+    suspend fun deleteExercise(exercise: Exercise)
+
+    @Delete
+    suspend fun deleteSet(set: ExerciseSet)
+
+    @Query("DELETE FROM exercises WHERE id = :exerciseId")
+    suspend fun deleteExercise(exerciseId: Long)
+
+    @Query("DELETE FROM workouts WHERE id = :workoutId")
+    suspend fun deleteWorkout(workoutId: Long)
+
+    // Body parts
+    @Insert
+    suspend fun insertBodyPart(bodyPart: ExerciseBodyPart)
+
+    @Query("SELECT * FROM exercise_body_parts WHERE exerciseId = :exerciseId")
+    suspend fun getBodyPartsForExercise(exerciseId: Long): List<ExerciseBodyPart>
+
+    @Query("DELETE FROM exercise_body_parts WHERE exerciseId = :exerciseId")
+    suspend fun deleteBodyPartsForExercise(exerciseId: Long)
+
+    // Get unique exercise names from history
+    @Query("""
+        SELECT DISTINCT fullName FROM exercise_names
+        UNION
+        SELECT DISTINCT exerciseName FROM exercises
+        ORDER BY fullName
+    """)
+    suspend fun getUniqueExerciseNames(): List<String>
+
+    @Query("SELECT bodyParts FROM exercises WHERE exerciseName = :exerciseName ORDER BY id DESC LIMIT 1")
+    suspend fun getMostRecentBodyPartsForExerciseName(exerciseName: String): String?
+
+    // Get exercise history
+    @Query("""
+        SELECT e.* FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName
+        ORDER BY w.date DESC
+        LIMIT 10
+    """)
+    suspend fun getExerciseHistory(exerciseName: String): List<Exercise>
+
+    // Get last exercise instance (excluding current workout)
+    @Query("""
+        SELECT e.* FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName 
+        AND w.id != :currentWorkoutId
+        ORDER BY w.date DESC
+        LIMIT 1
+    """)
+    suspend fun getLastExerciseInstance(exerciseName: String, currentWorkoutId: Long): Exercise?
+
+    // Get top weight for an exercise (for PR tracking)
+    @Query("""
+        SELECT MAX(s.weight) FROM exercise_sets s
+        INNER JOIN exercises e ON s.exerciseId = e.id
+        WHERE e.exerciseName = :exerciseName
+    """)
+    suspend fun getPersonalRecord(exerciseName: String): Float?
+
+    // Get workout by ID (for history display)
+    @Query("SELECT * FROM workouts WHERE id = :workoutId")
+    suspend fun getWorkoutById(workoutId: Long): Workout?
+
+    // Get workouts in date range
+    @Query("SELECT * FROM workouts WHERE date >= :startDate AND date <= :endDate ORDER BY date ASC")
+    suspend fun getWorkoutsInRange(startDate: Long, endDate: Long): List<Workout>
+
+    // Get unique exercise names with categories
+    @Query("""
+        SELECT fullName, category FROM exercise_names
+        ORDER BY 
+            CASE category
+                WHEN 'Chest' THEN 1
+                WHEN 'Back' THEN 2
+                WHEN 'Legs' THEN 3
+                WHEN 'Arms - Biceps' THEN 4
+                WHEN 'Arms - Triceps' THEN 5
+                ELSE 6
+            END,
+            fullName
+    """)
+    suspend fun getUniqueExerciseNamesWithCategories(): List<ExerciseNameCategory>
+
+    // Get sets per body part by parsing comma-separated bodyParts field
+    @Query("""
+        SELECT e.bodyParts, COUNT(es.id) as setCount
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        INNER JOIN exercise_sets es ON e.id = es.exerciseId
+        WHERE w.date >= :startDate AND w.date <= :endDate
+        AND e.bodyParts IS NOT NULL AND e.bodyParts != ''
+        GROUP BY e.id
+    """)
+    suspend fun getBodyPartStatsRaw(startDate: Long, endDate: Long): List<BodyPartStatRaw>
+
+    // Helper function to process raw stats into aggregated stats
+    suspend fun getBodyPartStats(startDate: Long, endDate: Long): List<BodyPartStat> {
+        val rawStats = getBodyPartStatsRaw(startDate, endDate)
+        val bodyPartCounts = mutableMapOf<String, Int>()
+
+        rawStats.forEach { stat ->
+            val parts = stat.bodyParts.split(",").map { it.trim() }
+            parts.forEach { part ->
+                if (part.isNotEmpty()) {
+                    bodyPartCounts[part] = (bodyPartCounts[part] ?: 0) + stat.setCount
+                }
+            }
+        }
+
+        return bodyPartCounts.map { (bodyPart, count) ->
+            BodyPartStat(bodyPart, count)
+        }.sortedByDescending { it.setCount }
+    }
+
+    // Get first and last workout for each exercise in date range
+    @Query("""
+        SELECT e.exerciseName,
+               MIN(w.date) as firstDate,
+               MAX(w.date) as lastDate
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE w.date >= :startDate AND w.date <= :endDate
+        GROUP BY e.exerciseName
+        ORDER BY e.exerciseName
+    """)
+    suspend fun getExerciseProgressionSummary(startDate: Long, endDate: Long): List<ExerciseProgressionSummary>
+
+    // Get max weight for an exercise on a specific date
+    @Query("""
+        SELECT MAX(es.weight)
+        FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName AND w.date = :date
+    """)
+    suspend fun getMaxWeightForExerciseOnDate(exerciseName: String, date: Long): Float?
+
+    @Query("SELECT * FROM exercise_names ORDER BY category, fullName")
+    suspend fun getAllExerciseNamesSync(): List<ExerciseName>
+
+    @Query("SELECT COUNT(*) FROM exercises WHERE exerciseName = :exerciseName")
+    suspend fun countExerciseUsage(exerciseName: String): Int
+
+    // ========== ANALYTICS QUERIES ==========
+
+    @Query("SELECT COUNT(*) FROM workouts WHERE date >= :startDate AND date <= :endDate")
+    suspend fun getWorkoutCount(startDate: Long, endDate: Long): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE w.date >= :startDate AND w.date <= :endDate
+    """)
+    suspend fun getTotalSets(startDate: Long, endDate: Long): Int
+
+    @Query("""
+        SELECT COALESCE(SUM(es.reps * es.weight), 0) FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE w.date >= :startDate AND w.date <= :endDate
+    """)
+    suspend fun getTotalVolume(startDate: Long, endDate: Long): Float
+
+    @Query("""
+        SELECT e.exerciseName, COUNT(es.id) as setCount
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        INNER JOIN exercise_sets es ON e.id = es.exerciseId
+        WHERE w.date >= :startDate AND w.date <= :endDate
+        GROUP BY e.exerciseName
+        ORDER BY setCount DESC
+        LIMIT :limit
+    """)
+    suspend fun getTopExercisesBySetCount(startDate: Long, endDate: Long, limit: Int): List<ExerciseSetCount>
+
+    @Query("""
+        SELECT 
+            MIN(w.date) as firstDate,
+            MAX(w.date) as lastDate
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName
+        AND w.date >= :startDate AND w.date <= :endDate
+    """)
+    suspend fun getExerciseDateRange(exerciseName: String, startDate: Long, endDate: Long): ExerciseDateRange?
+
+    @Query("""
+        SELECT MAX(es.weight) 
+        FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName 
+        AND w.date >= :startDate AND w.date <= :endDate
+        AND es.reps >= :minReps
+    """)
+    suspend fun getMaxWeightInRange(exerciseName: String, startDate: Long, endDate: Long, minReps: Int): Float?
+
+    @Query("""
+        SELECT es.id, es.exerciseId, es.setNumber, es.reps, es.weight, w.date as workoutDate
+        FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName
+        AND w.date >= :startDate AND w.date <= :endDate
+        AND es.reps >= :minReps
+        ORDER BY es.weight DESC, es.reps DESC
+        LIMIT 1
+    """)
+    suspend fun getBestSetInRange(exerciseName: String, startDate: Long, endDate: Long, minReps: Int): SetWithDate?
+
+    @Query("""
+        SELECT DISTINCT
+            e.exerciseName,
+            e.bodyParts,
+            w.date as date
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE w.date >= :startDate AND w.date <= :endDate
+        GROUP BY e.exerciseName
+        ORDER BY w.date DESC
+    """)
+    suspend fun getExercisesInRange(startDate: Long, endDate: Long): List<ExerciseInRange>
+
+    // ========== DATA CLASSES ==========
+
+    data class ExerciseNameCategory(
+        val fullName: String,
+        val category: String
+    )
+
+    data class BodyPartStatRaw(
+        val bodyParts: String,
+        val setCount: Int
+    )
+
+    data class BodyPartStat(
+        val bodyPart: String,
+        val setCount: Int
+    )
+
+    data class ExerciseProgressionSummary(
+        val exerciseName: String,
+        val firstDate: Long,
+        val lastDate: Long
+    )
+
+    data class ExerciseSetCount(
+        val exerciseName: String,
+        val setCount: Int
+    )
+
+    data class ExerciseDateRange(
+        val firstDate: Long,
+        val lastDate: Long
+    )
+
+    data class SetWithDate(
+        val id: Long,
+        val exerciseId: Long,
+        val setNumber: Int,
+        val reps: Int,
+        val weight: Float,
+        val workoutDate: Long
+    )
+
+    data class ExerciseInRange(
+        val exerciseName: String,
+        val bodyParts: String?,
+        val date: Long
+    )
+
+    data class ExercisePR(
+        val exerciseName: String,
+        val bodyParts: String?,
+        val weight: Float,
+        val reps: Int,
+        val date: Long,
+        val estimated1RM: Int
+    )
+}
