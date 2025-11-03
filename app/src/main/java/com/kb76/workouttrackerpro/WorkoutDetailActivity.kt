@@ -27,6 +27,9 @@ class WorkoutDetailActivity : AppCompatActivity() {
     private var workoutId: Long = -1
     private var isNewWorkout = false
 
+    private lateinit var workoutNotesText: TextView
+    private lateinit var addWorkoutNotesBtn: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_workout_detail)
@@ -50,6 +53,17 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
         db = WorkoutDatabase.getDatabase(this, lifecycleScope)
 
+        // Initialize workout notes views
+        workoutNotesText = findViewById(R.id.workoutNotesText)
+        addWorkoutNotesBtn = findViewById(R.id.addWorkoutNotesBtn)
+
+        // Set up click listeners for workout notes
+        workoutNotesText.setOnClickListener { showEditWorkoutNotesDialog() }
+        addWorkoutNotesBtn.setOnClickListener { showEditWorkoutNotesDialog() }
+
+        // Load workout to display notes
+        loadWorkout()
+
         val recyclerView = findViewById<RecyclerView>(R.id.exercisesRecyclerView)
         adapter = ExerciseDetailAdapter(
             isEditable = true,
@@ -59,7 +73,26 @@ class WorkoutDetailActivity : AppCompatActivity() {
             onAddComment = { exercise -> showAddCommentDialog(exercise) },
             onEditExerciseBodyParts = { exercise -> showEditBodyPartsDialog(exercise) },
             onViewHistory = { exerciseName -> showFullExerciseHistory(exerciseName) },
-            onDeleteExercise = { exercise -> showDeleteExerciseDialog(exercise) }  // NEW
+            onDeleteExercise = { exercise -> showDeleteExerciseDialog(exercise) },
+            // ⭐ ADD THESE TWO NEW CALLBACKS:
+            onCycleSetType = { set, nextType ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val updatedSet = set.copy(setType = nextType)
+                    db.workoutDao().updateSet(updatedSet)
+                    withContext(Dispatchers.Main) {
+                        loadExercises()
+                    }
+                }
+            },
+            onSaveSetComment = { set, comment ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val updatedSet = set.copy(comment = comment)
+                    db.workoutDao().updateSet(updatedSet)
+                    withContext(Dispatchers.Main) {
+                        loadExercises()
+                    }
+                }
+            }
         )
         recyclerView.adapter = adapter
         recyclerView.layoutManager = LinearLayoutManager(this)
@@ -159,11 +192,11 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
     private fun showExerciseNameInput(category: String) {
         val input = EditText(this).apply {
-            hint = "Exercise name"
+            hint = "Exercise Name"
         }
 
         AlertDialog.Builder(this)
-            .setTitle("New Exercise - $category")
+            .setTitle("New Exercise")
             .setView(input)
             .setPositiveButton("Add") { _, _ ->
                 val name = input.text.toString()
@@ -204,7 +237,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
             // Get the last set to pre-fill values
             val lastSet = withContext(Dispatchers.IO) {
                 val sets = db.workoutDao().getSetsForExercise(exerciseId)
-                sets.lastOrNull()  // Get the most recent set
+                sets.lastOrNull()
             }
 
             val dialogView = LinearLayout(this@WorkoutDetailActivity).apply {
@@ -212,34 +245,247 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 setPadding(50, 20, 50, 20)
             }
 
-            val repsInput = EditText(this@WorkoutDetailActivity).apply {
+            // Set Type Selector
+            val setTypeLabel = TextView(this@WorkoutDetailActivity).apply {
+                text = "Set Type:"
+                textSize = 14f
+                setTextColor(0xFF666666.toInt())
+                setPadding(0, 0, 0, 8)
+            }
+            dialogView.addView(setTypeLabel)
+
+            val setTypes = arrayOf("Working", "Warm Up", "Myoreps", "Dropset", "Negative", "Partial")
+            val setTypeValues = arrayOf("working", "warmup", "myoreps", "dropset", "negative", "partial")
+
+            val setTypeSpinner = android.widget.Spinner(this@WorkoutDetailActivity).apply {
+                adapter = ArrayAdapter(
+                    this@WorkoutDetailActivity,
+                    android.R.layout.simple_spinner_item,
+                    setTypes
+                ).apply {
+                    setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                val lastTypeIndex = setTypeValues.indexOf(lastSet?.setType ?: "working")
+                setSelection(if (lastTypeIndex >= 0) lastTypeIndex else 0)
+            }
+            dialogView.addView(setTypeSpinner)
+
+            // Spacer
+            dialogView.addView(View(this@WorkoutDetailActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 24
+                )
+            })
+
+            // Main set inputs
+            val mainLabel = TextView(this@WorkoutDetailActivity).apply {
+                text = "Main Set:"
+                textSize = 14f
+                setTextColor(0xFF666666.toInt())
+            }
+            dialogView.addView(mainLabel)
+
+            val mainRepsInput = EditText(this@WorkoutDetailActivity).apply {
                 hint = "Reps"
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                // Pre-fill with last set's reps
                 lastSet?.let { setText(it.reps.toString()) }
             }
 
-            val weightInput = EditText(this@WorkoutDetailActivity).apply {
+            val mainWeightInput = EditText(this@WorkoutDetailActivity).apply {
                 hint = "Weight (lbs)"
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-                // Pre-fill with last set's weight
                 lastSet?.let { setText(it.weight.toString()) }
             }
 
-            dialogView.addView(repsInput)
-            dialogView.addView(weightInput)
+            dialogView.addView(mainRepsInput)
+            dialogView.addView(mainWeightInput)
+
+            // Container for dynamic myoreps fields
+            val myorepsContainer = LinearLayout(this@WorkoutDetailActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+
+            val myorepsLabel = TextView(this@WorkoutDetailActivity).apply {
+                text = "Additional Clusters:"
+                textSize = 14f
+                setTextColor(0xFF666666.toInt())
+                setPadding(0, 16, 0, 8)
+            }
+            myorepsContainer.addView(myorepsLabel)
+
+            val myorepsClustersContainer = LinearLayout(this@WorkoutDetailActivity).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            myorepsContainer.addView(myorepsClustersContainer)
+
+            val addMyorepsButton = Button(this@WorkoutDetailActivity).apply {
+                text = "+ Add Cluster"
+                setOnClickListener {
+                    val clusterInput = EditText(this@WorkoutDetailActivity).apply {
+                        hint = "Reps"
+                        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    }
+                    myorepsClustersContainer.addView(clusterInput)
+                }
+            }
+            myorepsContainer.addView(addMyorepsButton)
+
+            dialogView.addView(myorepsContainer)
+
+            // Container for dynamic dropset fields
+            val dropsetContainer = LinearLayout(this@WorkoutDetailActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+
+            val dropsetLabel = TextView(this@WorkoutDetailActivity).apply {
+                text = "Drops:"
+                textSize = 14f
+                setTextColor(0xFF666666.toInt())
+                setPadding(0, 16, 0, 8)
+            }
+            dropsetContainer.addView(dropsetLabel)
+
+            val dropsContainer = LinearLayout(this@WorkoutDetailActivity).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            dropsetContainer.addView(dropsContainer)
+
+            val addDropButton = Button(this@WorkoutDetailActivity).apply {
+                text = "+ Add Drop"
+                setOnClickListener {
+                    val dropRow = LinearLayout(this@WorkoutDetailActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+
+                    val dropRepsInput = EditText(this@WorkoutDetailActivity).apply {
+                        hint = "Reps"
+                        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                        layoutParams = LinearLayout.LayoutParams(
+                            0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            1f
+                        )
+                    }
+
+                    val dropWeightInput = EditText(this@WorkoutDetailActivity).apply {
+                        hint = "Weight"
+                        inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            1f
+                        )
+                    }
+
+                    dropRow.addView(dropRepsInput)
+                    dropRow.addView(dropWeightInput)
+                    dropsContainer.addView(dropRow)
+                }
+            }
+            dropsetContainer.addView(addDropButton)
+
+            dialogView.addView(dropsetContainer)
+
+            // Update visibility based on selected set type
+            fun updateDetailFields(selectedType: String) {
+                when (selectedType) {
+                    "myoreps" -> {
+                        myorepsContainer.visibility = View.VISIBLE
+                        dropsetContainer.visibility = View.GONE
+                        // FIX #2: Only pre-populate myoreps if the user hasn't changed the type
+                        // Don't auto-populate here - let user add clusters manually
+                    }
+                    "dropset" -> {
+                        myorepsContainer.visibility = View.GONE
+                        dropsetContainer.visibility = View.VISIBLE
+                        // FIX #2: Don't pre-populate dropset fields
+                        // User can manually add drops if needed
+                    }
+                    else -> {
+                        myorepsContainer.visibility = View.GONE
+                        dropsetContainer.visibility = View.GONE
+                    }
+                }
+            }
+
+            // Set initial visibility
+            updateDetailFields(setTypeValues[setTypeSpinner.selectedItemPosition])
+
+            // Listen for set type changes
+            setTypeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    // Clear containers when switching types
+                    myorepsClustersContainer.removeAllViews()
+                    dropsContainer.removeAllViews()
+                    updateDetailFields(setTypeValues[position])
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
 
             AlertDialog.Builder(this@WorkoutDetailActivity)
                 .setTitle("Add Set")
                 .setView(dialogView)
                 .setPositiveButton("Add") { _, _ ->
-                    val reps = repsInput.text.toString().toIntOrNull() ?: 0
-                    val weight = weightInput.text.toString().toFloatOrNull() ?: 0f
+                    val reps = mainRepsInput.text.toString().toIntOrNull() ?: 0
+                    val weight = mainWeightInput.text.toString().toFloatOrNull() ?: 0f
+                    val selectedSetType = setTypeValues[setTypeSpinner.selectedItemPosition]
+
+                    var repsDetail = ""
+                    var weightsDetail = ""
+
+                    when (selectedSetType) {
+                        "myoreps" -> {
+                            // Collect all cluster reps
+                            val clusters = mutableListOf<String>()
+                            for (i in 0 until myorepsClustersContainer.childCount) {
+                                val clusterInput = myorepsClustersContainer.getChildAt(i) as? EditText
+                                clusterInput?.text?.toString()?.let {
+                                    if (it.isNotEmpty()) clusters.add(it)
+                                }
+                            }
+                            repsDetail = clusters.joinToString(",")
+                        }
+                        "dropset" -> {
+                            // Collect all drops
+                            val dropReps = mutableListOf<String>()
+                            val dropWeights = mutableListOf<String>()
+                            for (i in 0 until dropsContainer.childCount) {
+                                val dropRow = dropsContainer.getChildAt(i) as? LinearLayout
+                                if (dropRow != null && dropRow.childCount == 2) {
+                                    val repsInput = dropRow.getChildAt(0) as? EditText
+                                    val weightInput = dropRow.getChildAt(1) as? EditText
+                                    val r = repsInput?.text?.toString() ?: ""
+                                    val w = weightInput?.text?.toString() ?: ""
+                                    if (r.isNotEmpty() && w.isNotEmpty()) {
+                                        dropReps.add(r)
+                                        dropWeights.add(w)
+                                    }
+                                }
+                            }
+                            repsDetail = dropReps.joinToString(",")
+                            weightsDetail = dropWeights.joinToString(",")
+                        }
+                    }
+
                     lifecycleScope.launch(Dispatchers.IO) {
                         val existingSets = db.workoutDao().getSetsForExercise(exerciseId)
                         val setNumber = existingSets.size + 1
                         db.workoutDao().insertSet(
-                            ExerciseSet(exerciseId = exerciseId, setNumber = setNumber, reps = reps, weight = weight)
+                            ExerciseSet(
+                                exerciseId = exerciseId,
+                                setNumber = setNumber,
+                                reps = reps,
+                                weight = weight,
+                                setType = selectedSetType,  // FIX #3: Use the selected set type, not lastSet's type
+                                repsDetail = repsDetail,
+                                weightsDetail = weightsDetail
+                            )
                         )
                         withContext(Dispatchers.Main) { loadExercises() }
                     }
@@ -263,27 +509,18 @@ class WorkoutDetailActivity : AppCompatActivity() {
                             BodyPartSelectorDialog(this@WorkoutDetailActivity, currentBodyParts) { newBodyParts ->
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     db.workoutDao().deleteBodyPartsForExercise(exercise.id)
+
                                     newBodyParts.forEach { bodyPart ->
                                         db.workoutDao().insertBodyPart(ExerciseBodyPart(exerciseId = exercise.id, bodyPart = bodyPart))
                                     }
+
                                     db.workoutDao().updateExercise(exercise.copy(bodyParts = newBodyParts.joinToString(",")))
+
                                     withContext(Dispatchers.Main) { loadExercises() }
                                 }
                             }.show()
                         }
-                        1 -> {
-                            AlertDialog.Builder(this@WorkoutDetailActivity)
-                                .setTitle("Delete Exercise?")
-                                .setMessage("This will delete all sets too.")
-                                .setPositiveButton("Delete") { _, _ ->
-                                    lifecycleScope.launch(Dispatchers.IO) {
-                                        db.workoutDao().deleteExercise(exercise)
-                                        withContext(Dispatchers.Main) { loadExercises() }
-                                    }
-                                }
-                                .setNegativeButton("Cancel", null)
-                                .show()
-                        }
+                        1 -> showDeleteExerciseDialog(exercise)
                     }
                 }
                 .setNegativeButton("Cancel", null)
@@ -296,28 +533,224 @@ class WorkoutDetailActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(50, 20, 50, 20)
         }
-        val repsInput = EditText(this).apply { setText(set.reps.toString()) }
-        val weightInput = EditText(this).apply { setText(set.weight.toString()) }
+
+        // Main set inputs
+        val mainLabel = TextView(this).apply {
+            text = "Main Set:"
+            textSize = 14f
+            setTextColor(0xFF666666.toInt())
+        }
+        dialogView.addView(mainLabel)
+
+        val repsInput = EditText(this).apply {
+            hint = "Reps"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(set.reps.toString())
+        }
+
+        val weightInput = EditText(this).apply {
+            hint = "Weight (lbs)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(set.weight.toString())
+        }
+
         dialogView.addView(repsInput)
         dialogView.addView(weightInput)
+
+        // Container for dynamic myoreps fields
+        val myorepsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (set.setType == "myoreps") View.VISIBLE else View.GONE
+        }
+
+        val myorepsLabel = TextView(this).apply {
+            text = "Additional Clusters:"
+            textSize = 14f
+            setTextColor(0xFF666666.toInt())
+            setPadding(0, 16, 0, 8)
+        }
+        myorepsContainer.addView(myorepsLabel)
+
+        val myorepsClustersContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        myorepsContainer.addView(myorepsClustersContainer)
+
+        // Pre-populate existing clusters
+        if (set.setType == "myoreps" && set.repsDetail.isNotEmpty()) {
+            set.repsDetail.split(",").forEach { reps ->
+                val clusterInput = EditText(this).apply {
+                    hint = "Reps"
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    setText(reps.trim())
+                    setPadding(0, 8, 0, 8)
+                }
+                myorepsClustersContainer.addView(clusterInput)
+            }
+        }
+
+        val addMyorepsButton = Button(this).apply {
+            text = "+ Add Cluster"
+            setOnClickListener {
+                val clusterInput = EditText(this@WorkoutDetailActivity).apply {
+                    hint = "Reps"
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    setPadding(0, 8, 0, 8)
+                }
+                myorepsClustersContainer.addView(clusterInput)
+            }
+        }
+        myorepsContainer.addView(addMyorepsButton)
+
+        dialogView.addView(myorepsContainer)
+
+        // Container for dynamic dropset fields
+        val dropsetContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (set.setType == "dropset") View.VISIBLE else View.GONE
+        }
+
+        val dropsetLabel = TextView(this).apply {
+            text = "Drops:"
+            textSize = 14f
+            setTextColor(0xFF666666.toInt())
+            setPadding(0, 16, 0, 8)
+        }
+        dropsetContainer.addView(dropsetLabel)
+
+        val dropsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        dropsetContainer.addView(dropsContainer)
+
+        // Pre-populate existing drops
+        if (set.setType == "dropset" && set.repsDetail.isNotEmpty() && set.weightsDetail.isNotEmpty()) {
+            val reps = set.repsDetail.split(",")
+            val weights = set.weightsDetail.split(",")
+            reps.zip(weights).forEach { (r, w) ->
+                val dropRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    setPadding(0, 8, 0, 8)
+                }
+
+                val dropRepsInput = EditText(this).apply {
+                    hint = "Reps"
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    setText(r.trim())
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                val dropWeightInput = EditText(this).apply {
+                    hint = "Weight"
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    setText(w.trim())
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                dropRow.addView(dropRepsInput)
+                dropRow.addView(dropWeightInput)
+                dropsContainer.addView(dropRow)
+            }
+        }
+
+        val addDropButton = Button(this).apply {
+            text = "+ Add Drop"
+            setOnClickListener {
+                val dropRow = LinearLayout(this@WorkoutDetailActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    setPadding(0, 8, 0, 8)
+                }
+
+                val dropRepsInput = EditText(this@WorkoutDetailActivity).apply {
+                    hint = "Reps"
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                }
+
+                val dropWeightInput = EditText(this@WorkoutDetailActivity).apply {
+                    hint = "Weight"
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+                }
+
+                dropRow.addView(dropRepsInput)
+                dropRow.addView(dropWeightInput)
+                dropsContainer.addView(dropRow)
+            }
+        }
+        dropsetContainer.addView(addDropButton)
+
+        dialogView.addView(dropsetContainer)
 
         AlertDialog.Builder(this)
             .setTitle("Edit Set ${set.setNumber}")
             .setView(dialogView)
             .setPositiveButton("Save") { _, _ ->
+                val reps = repsInput.text.toString().toIntOrNull() ?: set.reps
+                val weight = weightInput.text.toString().toFloatOrNull() ?: set.weight
+
+                var repsDetail = ""
+                var weightsDetail = ""
+
+                when (set.setType) {
+                    "myoreps" -> {
+                        // Collect all cluster reps
+                        val clusters = mutableListOf<String>()
+                        for (i in 0 until myorepsClustersContainer.childCount) {
+                            val clusterInput = myorepsClustersContainer.getChildAt(i) as? EditText
+                            clusterInput?.text?.toString()?.let {
+                                if (it.isNotEmpty()) clusters.add(it)
+                            }
+                        }
+                        repsDetail = clusters.joinToString(",")
+                    }
+                    "dropset" -> {
+                        // Collect all drops
+                        val dropReps = mutableListOf<String>()
+                        val dropWeights = mutableListOf<String>()
+                        for (i in 0 until dropsContainer.childCount) {
+                            val dropRow = dropsContainer.getChildAt(i) as? LinearLayout
+                            if (dropRow != null && dropRow.childCount == 2) {
+                                val repsInput = dropRow.getChildAt(0) as? EditText
+                                val weightInput = dropRow.getChildAt(1) as? EditText
+                                val r = repsInput?.text?.toString() ?: ""
+                                val w = weightInput?.text?.toString() ?: ""
+                                if (r.isNotEmpty() && w.isNotEmpty()) {
+                                    dropReps.add(r)
+                                    dropWeights.add(w)
+                                }
+                            }
+                        }
+                        repsDetail = dropReps.joinToString(",")
+                        weightsDetail = dropWeights.joinToString(",")
+                    }
+                }
+
                 lifecycleScope.launch(Dispatchers.IO) {
                     db.workoutDao().updateSet(
                         set.copy(
-                            reps = repsInput.text.toString().toIntOrNull() ?: set.reps,
-                            weight = weightInput.text.toString().toFloatOrNull() ?: set.weight
+                            reps = reps,
+                            weight = weight,
+                            repsDetail = repsDetail,
+                            weightsDetail = weightsDetail
                         )
                     )
-                    withContext(Dispatchers.Main) { loadExercises() }
-                }
-            }
-            .setNeutralButton("Delete") { _, _ ->
-                lifecycleScope.launch(Dispatchers.IO) {
-                    db.workoutDao().deleteSet(set)
                     withContext(Dispatchers.Main) { loadExercises() }
                 }
             }
@@ -326,12 +759,13 @@ class WorkoutDetailActivity : AppCompatActivity() {
     }
 
     private fun showAddCommentDialog(exercise: Exercise) {
-        val input = EditText(this).apply {
-            setText(exercise.comment)
-            hint = "Add comment"
-        }
+        val input = EditText(this)
+        input.setText(exercise.comment)
+        input.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        input.minLines = 2
+
         AlertDialog.Builder(this)
-            .setTitle("Comment")
+            .setTitle("Exercise Comment")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -383,9 +817,39 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 pr = db.workoutDao().getPersonalRecord(exerciseName) ?: 0f
             }
 
+            // FIX #1: Add set type labels to the "Last time" display
             val message = if (lastSets.isNotEmpty()) {
                 val setsSummary = lastSets.joinToString("\n") { set ->
-                    "  Set ${set.setNumber}: ${set.reps} reps @ ${set.weight} lbs"
+                    val typeLabel = when (set.setType) {
+                        "working" -> "[W]"
+                        "warmup" -> "[WU]"
+                        "myoreps" -> "[MY]"
+                        "dropset" -> "[DS]"
+                        "negative" -> "[NEG]"
+                        "partial" -> "[PRT]"
+                        else -> "[W]"
+                    }
+
+                    when (set.setType) {
+                        "myoreps" -> {
+                            if (set.repsDetail.isNotEmpty()) {
+                                "  $typeLabel Set ${set.setNumber}: ${set.reps}, ${set.repsDetail.replace(",", ", ")} @ ${set.weight.toInt()} lbs"
+                            } else {
+                                "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
+                            }
+                        }
+                        "dropset" -> {
+                            if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
+                                val weights = set.weightsDetail.split(",")
+                                val reps = set.repsDetail.split(",")
+                                val drops = weights.zip(reps).joinToString(", ") { (w, r) -> "${r.trim()}@${w.trim()}" }
+                                "  $typeLabel Set ${set.setNumber}: ${set.reps}@${set.weight.toInt()}, $drops"
+                            } else {
+                                "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
+                            }
+                        }
+                        else -> "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
+                    }
                 }
                 val avgWeight = lastSets.map { it.weight }.average().toFloat()
                 val maxWeight = lastSets.maxOf { it.weight }
@@ -416,7 +880,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                                         exerciseId = existingExercise.id,
                                         setNumber = startingSetNumber + index,
                                         reps = oldSet.reps,
-                                        weight = oldSet.weight
+                                        weight = oldSet.weight,
+                                        setType = oldSet.setType,
+                                        repsDetail = oldSet.repsDetail,
+                                        weightsDetail = oldSet.weightsDetail
                                     )
                                 )
                             }
@@ -447,7 +914,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                                         exerciseId = newExerciseId,
                                         setNumber = index + 1,
                                         reps = oldSet.reps,
-                                        weight = oldSet.weight
+                                        weight = oldSet.weight,
+                                        setType = oldSet.setType,
+                                        repsDetail = oldSet.repsDetail,
+                                        weightsDetail = oldSet.weightsDetail
                                     )
                                 )
                             }
@@ -494,8 +964,39 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
             val items = history.map { (exercise, sets, date) ->
                 val dateStr = dateFormat.format(Date(date))
-                val setsSummary = sets.joinToString(", ") { "${it.reps}@${it.weight.toInt()}" }
-                "$dateStr: $setsSummary"
+                val setsSummary = sets.joinToString("\n") { set ->
+                    val typeLabel = when (set.setType) {
+                        "working" -> "W"
+                        "warmup" -> "WU"
+                        "myoreps" -> "MY"
+                        "dropset" -> "DS"
+                        "negative" -> "NEG"
+                        "partial" -> "PRT"
+                        else -> "W"
+                    }
+
+                    when (set.setType) {
+                        "myoreps" -> {
+                            if (set.repsDetail.isNotEmpty()) {
+                                "  [$typeLabel] ${set.reps}, ${set.repsDetail.replace(",", ", ")} @ ${set.weight.toInt()}"
+                            } else {
+                                "  [$typeLabel] ${set.reps}@${set.weight.toInt()}"
+                            }
+                        }
+                        "dropset" -> {
+                            if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
+                                val weights = set.weightsDetail.split(",")
+                                val reps = set.repsDetail.split(",")
+                                val drops = weights.zip(reps).joinToString(", ") { (w, r) -> "${r.trim()}@${w.trim()}" }
+                                "  [$typeLabel] ${set.reps}@${set.weight.toInt()}, $drops"
+                            } else {
+                                "  [$typeLabel] ${set.reps}@${set.weight.toInt()}"
+                            }
+                        }
+                        else -> "  [$typeLabel] ${set.reps}@${set.weight.toInt()}"
+                    }
+                }
+                "$dateStr:\n$setsSummary"
             }.toTypedArray()
 
             AlertDialog.Builder(this@WorkoutDetailActivity)
@@ -520,7 +1021,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                                         exerciseId = existingExercise.id,
                                         setNumber = startingSetNumber + index,
                                         reps = oldSet.reps,
-                                        weight = oldSet.weight
+                                        weight = oldSet.weight,
+                                        setType = oldSet.setType,
+                                        repsDetail = oldSet.repsDetail,
+                                        weightsDetail = oldSet.weightsDetail
                                     )
                                 )
                             }
@@ -530,7 +1034,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                                 Toast.makeText(this@WorkoutDetailActivity, "Added ${selectedSets.size} sets", Toast.LENGTH_SHORT).show()
                             }
                         } else {
-                            // Create new exercise with sets
+                            // Create new exercise with selected sets
                             val newExerciseId = db.workoutDao().insertExercise(
                                 Exercise(
                                     workoutId = workoutId,
@@ -551,7 +1055,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                                         exerciseId = newExerciseId,
                                         setNumber = index + 1,
                                         reps = oldSet.reps,
-                                        weight = oldSet.weight
+                                        weight = oldSet.weight,
+                                        setType = oldSet.setType,
+                                        repsDetail = oldSet.repsDetail,
+                                        weightsDetail = oldSet.weightsDetail
                                     )
                                 )
                             }
@@ -563,14 +1070,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                         }
                     }
                 }
-                .setNeutralButton("Add Empty") { _, _ ->
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val bodyParts = db.workoutDao().getMostRecentBodyPartsForExerciseName(exerciseName)
-                        val bodyPartsList = bodyParts?.split(",")?.map { it.trim() } ?: emptyList()
-                        saveExercise(exerciseName, bodyPartsList)
-                    }
-                }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("Close", null)
                 .show()
         }
     }
@@ -655,6 +1155,77 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     calendar.get(Calendar.DAY_OF_MONTH)
                 )
                 datePickerDialog.show()
+            }
+        }
+    }
+
+    private fun loadWorkout() {
+        lifecycleScope.launch {
+            val workout = withContext(Dispatchers.IO) {
+                db.workoutDao().getWorkoutById(workoutId)
+            }
+
+            if (workout != null) {
+                displayWorkoutNotes(workout.notes)
+            }
+        }
+    }
+
+    private fun displayWorkoutNotes(notes: String) {
+        val trimmedNotes = notes.trim()
+        if (trimmedNotes.isNotEmpty()) {
+            workoutNotesText.text = trimmedNotes
+            workoutNotesText.visibility = View.VISIBLE
+            addWorkoutNotesBtn.visibility = View.GONE
+        } else {
+            workoutNotesText.text = ""
+            workoutNotesText.visibility = View.GONE
+            addWorkoutNotesBtn.visibility = View.VISIBLE
+        }
+    }
+
+    private fun showEditWorkoutNotesDialog() {
+        lifecycleScope.launch {
+            val workout = withContext(Dispatchers.IO) {
+                db.workoutDao().getWorkoutById(workoutId)
+            }
+
+            val currentNotes = workout?.notes ?: ""
+
+            withContext(Dispatchers.Main) {
+                val input = EditText(this@WorkoutDetailActivity)
+                input.setText(currentNotes)
+                input.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                input.minLines = 3
+
+                AlertDialog.Builder(this@WorkoutDetailActivity)
+                    .setTitle("Workout Notes")
+                    .setView(input)
+                    .setPositiveButton("Save") { _, _ ->
+                        val newNotes = input.text.toString()
+                        saveWorkoutNotes(newNotes)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun saveWorkoutNotes(notes: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val workout = db.workoutDao().getWorkoutById(workoutId)
+            if (workout != null) {
+                val updatedWorkout = workout.copy(notes = notes)
+                db.workoutDao().updateWorkout(updatedWorkout)
+
+                withContext(Dispatchers.Main) {
+                    displayWorkoutNotes(notes)
+                    Toast.makeText(
+                        this@WorkoutDetailActivity,
+                        "Workout notes saved",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }

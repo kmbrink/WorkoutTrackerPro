@@ -1,9 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
-<TextView
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/setInfoText"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:padding="4dp"
-    android:textSize="14sp"
-    android:text="Set 1: 8 @ 135 lbs" />
+    android:orientation="vertical"
+    android:padding="8dp"
+    android:background="#F9F9F9"
+    android:layout_marginBottom="6dp">
+
+    <!-- Set Header Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <!-- Set Type Badge -->
+        <TextView
+            android:id="@+id/setTypeBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="WORKING"
+            android:textSize="10sp"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/badge_working"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:textStyle="bold"
+            android:layout_marginEnd="8dp" />
+
+        <!-- Set Info Text -->
+        <TextView
+            android:id="@+id/setInfoText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Set 1: 10 @ 135 lbs"
+            android:textSize="14sp"
+            android:textColor="#333333" />
+
+        <!-- Add Note Placeholder -->
+        <TextView
+            android:id="@+id/addNoteText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="+ Add note"
+            android:textSize="11sp"
+            android:textColor="#999999"
+            android:textStyle="italic"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Set Comment (when present) -->
+    <TextView
+        android:id="@+id/setCommentText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:background="#FFFFFF"
+        android:textSize="12sp"
+        android:textColor="#666666"
+        android:textStyle="italic"
+        android:visibility="gone" />
+</LinearLayout>

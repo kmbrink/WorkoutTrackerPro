@@ -19,6 +19,9 @@ data class ExerciseSet(
     val exerciseId: Long,
     val setNumber: Int,
     val reps: Int,
-    val weight: Float
+    val weight: Float,
+    val comment: String = "",
+    val setType: String = "working",
+    val repsDetail: String = "",      // For myoreps: "4,4,3,2" or dropsets: "8,9"
+    val weightsDetail: String = ""    // For dropsets: "115,95"
 )
-

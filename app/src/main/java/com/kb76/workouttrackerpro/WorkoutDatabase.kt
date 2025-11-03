@@ -11,7 +11,7 @@ import androidx.room.migration.Migration
 
 @Database(
     entities = [Workout::class, Exercise::class, ExerciseSet::class, ExerciseName::class, ExerciseBodyPart::class],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class WorkoutDatabase : RoomDatabase() {
@@ -33,6 +33,32 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Add comment column to exercise_sets
+                database.execSQL(
+                    "ALTER TABLE exercise_sets ADD COLUMN comment TEXT NOT NULL DEFAULT ''"
+                )
+                // Add setType column to exercise_sets
+                database.execSQL(
+                    "ALTER TABLE exercise_sets ADD COLUMN setType TEXT NOT NULL DEFAULT 'working'"
+                )
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Add repsDetail column for myoreps/dropset additional reps
+                database.execSQL(
+                    "ALTER TABLE exercise_sets ADD COLUMN repsDetail TEXT NOT NULL DEFAULT ''"
+                )
+                // Add weightsDetail column for dropset weights
+                database.execSQL(
+                    "ALTER TABLE exercise_sets ADD COLUMN weightsDetail TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope): WorkoutDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -40,7 +66,7 @@ abstract class WorkoutDatabase : RoomDatabase() {
                     WorkoutDatabase::class.java,
                     "workout_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(WorkoutDatabaseCallback(scope))
                     .build()
 

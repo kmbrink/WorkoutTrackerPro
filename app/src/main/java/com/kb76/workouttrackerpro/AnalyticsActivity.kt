@@ -100,24 +100,29 @@ class AnalyticsActivity : AppCompatActivity() {
     private fun loadTimeline() {
         lifecycleScope.launch {
             try {
-                val endCalendar = Calendar.getInstance()
-                endCalendar.set(Calendar.HOUR_OF_DAY, 23)
-                endCalendar.set(Calendar.MINUTE, 59)
-                endCalendar.set(Calendar.SECOND, 59)
-                endCalendar.set(Calendar.MILLISECOND, 999)
-                val endDate = endCalendar.timeInMillis
+                // Today's date (end of range)
+                val todayCalendar = Calendar.getInstance()
+                todayCalendar.set(Calendar.HOUR_OF_DAY, 23)
+                todayCalendar.set(Calendar.MINUTE, 59)
+                todayCalendar.set(Calendar.SECOND, 59)
+                todayCalendar.set(Calendar.MILLISECOND, 999)
+                val endDate = todayCalendar.timeInMillis
 
+                // 30 days ago (start of range)
                 val startCalendar = Calendar.getInstance()
-                startCalendar.add(Calendar.DAY_OF_YEAR, -29)
+                startCalendar.add(Calendar.DAY_OF_YEAR, -29) // -29 because today is day 1 of 30
                 startCalendar.set(Calendar.HOUR_OF_DAY, 0)
                 startCalendar.set(Calendar.MINUTE, 0)
                 startCalendar.set(Calendar.SECOND, 0)
                 startCalendar.set(Calendar.MILLISECOND, 0)
                 val startDate = startCalendar.timeInMillis
 
+                // Find the Sunday on or before the start date for grid alignment
                 val gridStartCalendar = Calendar.getInstance()
                 gridStartCalendar.timeInMillis = startDate
-                gridStartCalendar.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                val dayOfWeek = gridStartCalendar.get(Calendar.DAY_OF_WEEK)
+                val daysToSubtract = (dayOfWeek - Calendar.SUNDAY + 7) % 7
+                gridStartCalendar.add(Calendar.DAY_OF_YEAR, -daysToSubtract)
                 gridStartCalendar.set(Calendar.HOUR_OF_DAY, 0)
                 gridStartCalendar.set(Calendar.MINUTE, 0)
                 gridStartCalendar.set(Calendar.SECOND, 0)
@@ -128,56 +133,85 @@ class AnalyticsActivity : AppCompatActivity() {
                     db.workoutDao().getWorkoutsInRange(startDate, endDate)
                 }
 
-                val workoutsByDate = mutableMapOf<String, MutableList<String>>()
+                val workoutsByDate = mutableMapOf<String, MutableList<Pair<Long, String>>>()
                 workouts.forEach { workout ->
                     try {
                         val workoutCalendar = Calendar.getInstance()
                         workoutCalendar.timeInMillis = workout.date
-                        val dateKey = "${workoutCalendar.get(Calendar.YEAR)}-${workoutCalendar.get(Calendar.DAY_OF_YEAR)}"
+                        // Normalize to start of day for consistent matching
+                        workoutCalendar.set(Calendar.HOUR_OF_DAY, 0)
+                        workoutCalendar.set(Calendar.MINUTE, 0)
+                        workoutCalendar.set(Calendar.SECOND, 0)
+                        workoutCalendar.set(Calendar.MILLISECOND, 0)
+                        val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(workoutCalendar.timeInMillis))
 
                         val exercises = withContext(Dispatchers.IO) {
                             db.workoutDao().getExercisesForWorkout(workout.id)
                         }
 
                         val workoutType = determineWorkoutType(exercises)
-                        workoutsByDate.getOrPut(dateKey) { mutableListOf() }.add(workoutType)
+                        workoutsByDate.getOrPut(dateKey) { mutableListOf() }.add(Pair(workout.id, workoutType))
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }
                 }
 
-                val combinedWorkoutMap = workoutsByDate.mapValues { (_, types) ->
-                    val hasUpper = types.contains("💪")
-                    val hasLower = types.contains("🦵")
-                    val hasFullBody = types.contains("🔥")
+                val combinedWorkoutMap = workoutsByDate.mapValues { (_, workoutList) ->
+                    val hasUpper = workoutList.any { it.second == "💪" }
+                    val hasLower = workoutList.any { it.second == "🦵" }
+                    val hasFullBody = workoutList.any { it.second == "🔥" }
 
-                    when {
+                    val emoji = when {
                         hasFullBody || (hasUpper && hasLower) -> "🔥"
                         hasUpper -> "💪"
                         hasLower -> "🦵"
                         else -> ""
                     }
+
+                    Pair(workoutList.size, emoji) // Return count and emoji
                 }
 
-                buildTimelineGrid(gridStartDate, startDate, endDate, combinedWorkoutMap)
+                // Create map of workout IDs for click handling
+                val workoutIdsByDate = workoutsByDate.mapValues { (_, workoutList) ->
+                    workoutList.map { it.first } // Extract just the workout IDs
+                }
+
+                buildTimelineGrid(gridStartDate, startDate, endDate, combinedWorkoutMap, workoutIdsByDate)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
     }
 
-    private fun buildTimelineGrid(gridStartDate: Long, rangeStartDate: Long, rangeEndDate: Long, workoutMap: Map<String, String>) {
+    private fun buildTimelineGrid(gridStartDate: Long, rangeStartDate: Long, rangeEndDate: Long, workoutMap: Map<String, Pair<Int, String>>, workoutIdsByDate: Map<String, List<Long>>) {
         val timelineGrid = findViewById<LinearLayout>(R.id.timelineGrid)
         timelineGrid.removeAllViews()
 
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = gridStartDate
 
-        var currentRow: LinearLayout? = null
-        var dayCount = 0
+        val today = Calendar.getInstance()
+        today.set(Calendar.HOUR_OF_DAY, 0)
+        today.set(Calendar.MINUTE, 0)
+        today.set(Calendar.SECOND, 0)
+        today.set(Calendar.MILLISECOND, 0)
+        val todayDate = today.timeInMillis
 
-        while (calendar.timeInMillis <= rangeEndDate) {
-            if (dayCount % 7 == 0) {
+        // Find the Saturday of the week containing today (to know when to stop)
+        val endOfWeek = Calendar.getInstance()
+        endOfWeek.timeInMillis = todayDate
+        val daysUntilSaturday = (Calendar.SATURDAY - endOfWeek.get(Calendar.DAY_OF_WEEK) + 7) % 7
+        endOfWeek.add(Calendar.DAY_OF_YEAR, daysUntilSaturday)
+        val gridEndDate = endOfWeek.timeInMillis
+
+        var currentRow: LinearLayout? = null
+
+        while (calendar.timeInMillis <= gridEndDate) {
+            // Get day of week (Sunday = 1, Monday = 2, ..., Saturday = 7)
+            val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
+
+            // Start a new row on Sunday (or first iteration)
+            if (dayOfWeek == Calendar.SUNDAY) {
                 currentRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(
@@ -191,14 +225,46 @@ class AnalyticsActivity : AppCompatActivity() {
             val dayView = LayoutInflater.from(this)
                 .inflate(R.layout.item_timeline_day, currentRow, false) as TextView
 
-            val dateKey = "${calendar.get(Calendar.YEAR)}-${calendar.get(Calendar.DAY_OF_YEAR)}"
-            val isInRange = calendar.timeInMillis >= rangeStartDate
-            val workoutEmoji = workoutMap[dateKey] ?: ""
+            // Normalize calendar date for consistent matching
+            val normalizedCalendar = calendar.clone() as Calendar
+            normalizedCalendar.set(Calendar.HOUR_OF_DAY, 0)
+            normalizedCalendar.set(Calendar.MINUTE, 0)
+            normalizedCalendar.set(Calendar.SECOND, 0)
+            normalizedCalendar.set(Calendar.MILLISECOND, 0)
+            val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(normalizedCalendar.timeInMillis))
 
-            if (isInRange) {
+            val isInRange = calendar.timeInMillis >= rangeStartDate && calendar.timeInMillis <= todayDate
+            val isFuture = calendar.timeInMillis > todayDate
+            val workoutData = workoutMap[dateKey]
+            val workoutCount = workoutData?.first ?: 0
+            val workoutEmoji = workoutData?.second ?: ""
+
+            if (isFuture) {
+                // Future day - show blank
+                dayView.text = ""
+                dayView.setBackgroundColor(0x00000000)
+            } else if (isInRange) {
+                // Day within the 30-day range
                 val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
-                if (workoutEmoji.isNotEmpty()) {
+                if (workoutCount > 0) {
                     dayView.text = "$dayOfMonth\n$workoutEmoji"
+
+                    // Add click listener to navigate to workout(s)
+                    dayView.setOnClickListener {
+                        val workoutIds = workoutIdsByDate[dateKey]
+                        if (workoutIds != null && workoutIds.isNotEmpty()) {
+                            if (workoutIds.size == 1) {
+                                // Single workout - navigate directly
+                                val intent = Intent(this, WorkoutDetailActivity::class.java)
+                                intent.putExtra("WORKOUT_ID", workoutIds[0])
+                                intent.putExtra("WORKOUT_DATE", normalizedCalendar.timeInMillis)
+                                startActivity(intent)
+                            } else {
+                                // Multiple workouts - show selection dialog
+                                showWorkoutSelectionDialog(workoutIds, normalizedCalendar.timeInMillis)
+                            }
+                        }
+                    }
                 } else {
                     dayView.text = dayOfMonth.toString()
                     dayView.setTextColor(0xFFCCCCCC.toInt())
@@ -210,7 +276,6 @@ class AnalyticsActivity : AppCompatActivity() {
 
             currentRow?.addView(dayView)
             calendar.add(Calendar.DAY_OF_YEAR, 1)
-            dayCount++
         }
     }
 
@@ -238,7 +303,7 @@ class AnalyticsActivity : AppCompatActivity() {
 
                 when (currentTimePeriod) {
                     0 -> calendar.add(Calendar.DAY_OF_YEAR, -7)
-                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -30)
+                    1 -> calendar.add(Calendar.MONTH, -1)
                     2 -> calendar.add(Calendar.DAY_OF_YEAR, -90)
                 }
                 val startDate = calendar.timeInMillis
@@ -247,77 +312,80 @@ class AnalyticsActivity : AppCompatActivity() {
                     db.workoutDao().getBodyPartStats(startDate, endDate)
                 }
 
-                val container = findViewById<LinearLayout>(R.id.bodyPartStatsContainer)
-                container?.removeAllViews()
-
-                if (container == null) return@launch
-
-                if (stats.isEmpty()) {
-                    val emptyView = TextView(this@AnalyticsActivity).apply {
-                        text = "No workout data for this period"
-                        setPadding(16, 16, 16, 16)
-                        setTextColor(0xFF666666.toInt())
-                    }
-                    container.addView(emptyView)
-                } else {
-                    val maxSets = stats.maxOfOrNull { it.setCount } ?: 1
-                    stats.forEach { stat ->
-                        displayBodyPartStat(container, stat, maxSets)
-                    }
-                }
+                displayBodyPartStats(stats)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
     }
 
-    private fun displayBodyPartStat(container: LinearLayout, stat: WorkoutDao.BodyPartStat, maxSets: Int) {
-        val itemView = LayoutInflater.from(this)
-            .inflate(R.layout.item_body_part_stat, container, false)
+    private fun displayBodyPartStats(stats: List<WorkoutDao.BodyPartStat>) {
+        val container = findViewById<LinearLayout>(R.id.bodyPartStatsContainer)
+        container.removeAllViews()
 
-        val nameText = itemView.findViewById<TextView>(R.id.bodyPartName)
-        val countText = itemView.findViewById<TextView>(R.id.setCount)
-        val progressBar = itemView.findViewById<android.widget.ProgressBar>(R.id.progressBar)
+        if (stats.isEmpty()) {
+            val emptyText = TextView(this).apply {
+                text = "No workout data for this period"
+                textSize = 14f
+                setTextColor(0xFF999999.toInt())
+            }
+            container.addView(emptyText)
+            return
+        }
 
-        nameText.text = stat.bodyPart
-        countText.text = "${stat.setCount} sets"
+        val maxSets = stats.maxOf { it.setCount }
 
-        // Calculate progress as percentage (0-100)
-        val progressPercent = ((stat.setCount.toFloat() / maxSets) * 100).toInt()
-        progressBar.progress = progressPercent
+        stats.forEach { stat ->
+            val statView = LayoutInflater.from(this)
+                .inflate(R.layout.item_body_part_stat, container, false)
 
-        container.addView(itemView)
+            val bodyPartName = statView.findViewById<TextView>(R.id.bodyPartName)
+            val setCountText = statView.findViewById<TextView>(R.id.setCount)
+            val progressBar = statView.findViewById<android.widget.ProgressBar>(R.id.progressBar)
+
+            bodyPartName.text = stat.bodyPart
+            setCountText.text = "${stat.setCount} sets"
+
+            val progress = (stat.setCount.toFloat() / maxSets * 100).toInt()
+            progressBar.progress = progress
+
+            container.addView(statView)
+        }
     }
 
     private fun loadQuickStats() {
         lifecycleScope.launch {
             try {
                 val calendar = Calendar.getInstance()
-                val endDate = calendar.timeInMillis
-                calendar.add(Calendar.DAY_OF_YEAR, -7)
+                calendar.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                calendar.set(Calendar.HOUR_OF_DAY, 0)
+                calendar.set(Calendar.MINUTE, 0)
+                calendar.set(Calendar.SECOND, 0)
+                calendar.set(Calendar.MILLISECOND, 0)
                 val startDate = calendar.timeInMillis
+
+                calendar.add(Calendar.DAY_OF_YEAR, 7)
+                calendar.set(Calendar.HOUR_OF_DAY, 23)
+                calendar.set(Calendar.MINUTE, 59)
+                calendar.set(Calendar.SECOND, 59)
+                calendar.set(Calendar.MILLISECOND, 999)
+                val endDate = calendar.timeInMillis
 
                 val workoutCount = withContext(Dispatchers.IO) {
                     db.workoutDao().getWorkoutCount(startDate, endDate)
                 }
-
                 val totalSets = withContext(Dispatchers.IO) {
                     db.workoutDao().getTotalSets(startDate, endDate)
                 }
-
                 val totalVolume = withContext(Dispatchers.IO) {
                     db.workoutDao().getTotalVolume(startDate, endDate)
                 }
 
-                findViewById<TextView>(R.id.workoutCountText)?.text = workoutCount.toString()
-                findViewById<TextView>(R.id.totalSetsText)?.text = totalSets.toString()
-                findViewById<TextView>(R.id.totalVolumeText)?.text = String.format("%,d", totalVolume.toInt())
-
+                findViewById<TextView>(R.id.workoutCountText).text = workoutCount.toString()
+                findViewById<TextView>(R.id.totalSetsText).text = totalSets.toString()
+                findViewById<TextView>(R.id.totalVolumeText).text = String.format("%,.0f", totalVolume)
             } catch (e: Exception) {
                 e.printStackTrace()
-                findViewById<TextView>(R.id.workoutCountText)?.text = "-"
-                findViewById<TextView>(R.id.totalSetsText)?.text = "-"
-                findViewById<TextView>(R.id.totalVolumeText)?.text = "-"
             }
         }
     }
@@ -330,34 +398,14 @@ class AnalyticsActivity : AppCompatActivity() {
 
                 when (trendsTimePeriod) {
                     0 -> calendar.add(Calendar.DAY_OF_YEAR, -7)
-                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -30)
+                    1 -> calendar.add(Calendar.MONTH, -1)
                     2 -> calendar.add(Calendar.DAY_OF_YEAR, -90)
                 }
                 val startDate = calendar.timeInMillis
 
-                val trends = withContext(Dispatchers.IO) {
-                    calculateTrendsAndPRs(startDate, endDate, trendsMinReps)
-                }
+                val trends = calculateTrendsAndPRs(startDate, endDate, trendsMinReps)
 
-                val container = findViewById<LinearLayout>(R.id.trendsContainer)
-                container?.removeAllViews()
-
-                if (container == null) return@launch
-
-                if (trends.isEmpty()) {
-                    val emptyView = TextView(this@AnalyticsActivity).apply {
-                        text = "No exercises tracked in this period. Start a workout to see your trends!"
-                        setPadding(16, 16, 16, 16)
-                        setTextColor(0xFF666666.toInt())
-                        textSize = 14f
-                    }
-                    container.addView(emptyView)
-                } else {
-                    trends.forEach { trend ->
-                        displayTrendCard(container, trend)
-                    }
-                }
-
+                displayTrends(trends)
             } catch (e: Exception) {
                 e.printStackTrace()
                 Toast.makeText(this@AnalyticsActivity, "Error loading trends", Toast.LENGTH_SHORT).show()
@@ -446,6 +494,26 @@ class AnalyticsActivity : AppCompatActivity() {
         }
     }
 
+    private fun displayTrends(trends: List<ExerciseTrend>) {
+        val container = findViewById<LinearLayout>(R.id.trendsContainer)
+        container.removeAllViews()
+
+        if (trends.isEmpty()) {
+            val emptyText = TextView(this).apply {
+                text = "No exercise data for this period"
+                textSize = 14f
+                setTextColor(0xFF999999.toInt())
+                setPadding(0, 16, 0, 16)
+            }
+            container.addView(emptyText)
+            return
+        }
+
+        trends.forEach { trend ->
+            displayTrendCard(container, trend)
+        }
+    }
+
     private fun displayTrendCard(container: LinearLayout, trend: ExerciseTrend) {
         val cardView = LayoutInflater.from(this)
             .inflate(R.layout.item_trend_card, container, false) as CardView
@@ -521,6 +589,32 @@ class AnalyticsActivity : AppCompatActivity() {
         }
 
         container.addView(cardView)
+    }
+
+    private fun showWorkoutSelectionDialog(workoutIds: List<Long>, date: Long) {
+        lifecycleScope.launch {
+            val workoutLabels = workoutIds.mapIndexed { index, workoutId ->
+                val workout = withContext(Dispatchers.IO) {
+                    db.workoutDao().getWorkoutById(workoutId)
+                }
+                val exercises = withContext(Dispatchers.IO) {
+                    db.workoutDao().getExercisesForWorkout(workoutId)
+                }
+                val exerciseCount = exercises.size
+                "Workout ${index + 1} ($exerciseCount exercises)"
+            }.toTypedArray()
+
+            androidx.appcompat.app.AlertDialog.Builder(this@AnalyticsActivity)
+                .setTitle("Select Workout")
+                .setItems(workoutLabels) { _, which ->
+                    val intent = Intent(this@AnalyticsActivity, WorkoutDetailActivity::class.java)
+                    intent.putExtra("WORKOUT_ID", workoutIds[which])
+                    intent.putExtra("WORKOUT_DATE", date)
+                    startActivity(intent)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
     }
 
     data class ExerciseTrend(
