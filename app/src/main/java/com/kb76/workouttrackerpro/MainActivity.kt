@@ -1,17 +1,16 @@
 package com.kb76.workouttrackerpro
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.content.Intent
-import android.widget.Button
+import com.google.android.material.appbar.MaterialToolbar
 
 class MainActivity : AppCompatActivity() {
 
@@ -21,6 +20,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        // Set up toolbar
+        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        setSupportActionBar(toolbar)
 
         // Initialize database
         db = WorkoutDatabase.getDatabase(this, lifecycleScope)
@@ -51,17 +54,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 adapter.updateWorkouts(workoutsWithDetails)
             }
-        }  // <-- Close the lifecycleScope here!
+        }
 
-        // Analytics button - MOVED OUTSIDE
-        val analyticsButton = findViewById<Button>(R.id.analyticsButton)
-        analyticsButton.setOnClickListener {
+        // Analytics button
+        val fabAnalytics = findViewById<ExtendedFloatingActionButton>(R.id.fabAnalytics)
+        fabAnalytics.setOnClickListener {
             val intent = Intent(this, AnalyticsActivity::class.java)
             startActivity(intent)
         }
 
-        // Add workout button
-        val fabAdd = findViewById<FloatingActionButton>(R.id.fabAdd)
+        // New Workout button
+        val fabAdd = findViewById<ExtendedFloatingActionButton>(R.id.fabAdd)
         fabAdd.setOnClickListener {
             lifecycleScope.launch(Dispatchers.IO) {
                 val workoutId = db.workoutDao().insertWorkout(
@@ -74,25 +77,6 @@ class MainActivity : AppCompatActivity() {
                     intent.putExtra("IS_NEW_WORKOUT", true)
                     startActivity(intent)
                 }
-            }
-        }
-    }
-
-    private fun addTestWorkout() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val workoutId = db.workoutDao().insertWorkout(
-                Workout(date = System.currentTimeMillis(), notes = "Test workout")
-            )
-
-            val exerciseId = db.workoutDao().insertExercise(
-                Exercise(workoutId = workoutId, exerciseName = "Bench Press", bodyParts = "Chest,Tricep")
-            )
-
-            db.workoutDao().insertSet(ExerciseSet(exerciseId = exerciseId, setNumber = 1, reps = 10, weight = 135f))
-            db.workoutDao().insertSet(ExerciseSet(exerciseId = exerciseId, setNumber = 2, reps = 8, weight = 145f))
-
-            withContext(Dispatchers.Main) {
-                Toast.makeText(this@MainActivity, "Workout added!", Toast.LENGTH_SHORT).show()
             }
         }
     }

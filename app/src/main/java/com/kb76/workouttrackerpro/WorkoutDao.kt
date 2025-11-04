@@ -78,6 +78,14 @@ interface WorkoutDao {
     @Query("SELECT bodyParts FROM exercises WHERE exerciseName = :exerciseName ORDER BY id DESC LIMIT 1")
     suspend fun getMostRecentBodyPartsForExerciseName(exerciseName: String): String?
 
+    // Get exercise name details (for default body parts)
+    @Query("SELECT * FROM exercise_names WHERE fullName = :exerciseName LIMIT 1")
+    suspend fun getExerciseNameByName(exerciseName: String): ExerciseName?
+
+    // Update exercise name
+    @Update
+    suspend fun updateExerciseName(exerciseName: ExerciseName)
+
     // Get exercise history
     @Query("""
         SELECT e.* FROM exercises e

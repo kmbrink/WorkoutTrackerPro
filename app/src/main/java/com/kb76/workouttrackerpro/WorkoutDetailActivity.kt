@@ -801,143 +801,236 @@ class WorkoutDetailActivity : AppCompatActivity() {
         }
     }
 
+    // NOTE: This is a PARTIAL file showing just the updated showExerciseHistoryAndAdd function
+// Copy this function to replace the existing one in WorkoutDetailActivity.kt (around line 732)
+
+    // NOTE: This is a PARTIAL file showing just the updated showExerciseHistoryAndAdd function
+// Copy this function to replace the existing one in WorkoutDetailActivity.kt (around line 732)
+
+    // NOTE: This is a PARTIAL file showing just the updated showExerciseHistoryAndAdd function
+// Copy this function to replace the existing one in WorkoutDetailActivity.kt (around line 732)
+
     private fun showExerciseHistoryAndAdd(exerciseName: String) {
         lifecycleScope.launch {
             val lastExercise: Exercise?
             val lastSets: List<ExerciseSet>
-            val bodyPartsList: List<String>
+            var bodyPartsList: List<String>
             val pr: Float
 
             withContext(Dispatchers.IO) {
                 val lastEx = db.workoutDao().getLastExerciseInstance(exerciseName, workoutId)
                 lastExercise = lastEx
                 lastSets = lastEx?.let { db.workoutDao().getSetsForExercise(it.id) } ?: emptyList()
-                val bodyParts = db.workoutDao().getMostRecentBodyPartsForExerciseName(exerciseName)
-                bodyPartsList = bodyParts?.split(",")?.map { it.trim() } ?: emptyList()
+
+                // IMPROVEMENT #2: Get default body parts from exercise_names table
+                val exerciseNameObj = db.workoutDao().getExerciseNameByName(exerciseName)
+                bodyPartsList = if (exerciseNameObj != null && exerciseNameObj.defaultBodyParts.isNotEmpty()) {
+                    // Use default body parts from exercise definition
+                    exerciseNameObj.defaultBodyParts.split(",").map { it.trim() }
+                } else {
+                    // Fall back to most recent body parts used
+                    val bodyParts = db.workoutDao().getMostRecentBodyPartsForExerciseName(exerciseName)
+                    bodyParts?.split(",")?.map { it.trim() } ?: emptyList()
+                }
+
                 pr = db.workoutDao().getPersonalRecord(exerciseName) ?: 0f
             }
 
-            // FIX #1: Add set type labels to the "Last time" display
-            val message = if (lastSets.isNotEmpty()) {
-                val setsSummary = lastSets.joinToString("\n") { set ->
-                    val typeLabel = when (set.setType) {
-                        "working" -> "[W]"
-                        "warmup" -> "[WU]"
-                        "myoreps" -> "[MY]"
-                        "dropset" -> "[DS]"
-                        "negative" -> "[NEG]"
-                        "partial" -> "[PRT]"
-                        else -> "[W]"
-                    }
-
-                    when (set.setType) {
-                        "myoreps" -> {
-                            if (set.repsDetail.isNotEmpty()) {
-                                "  $typeLabel Set ${set.setNumber}: ${set.reps}, ${set.repsDetail.replace(",", ", ")} @ ${set.weight.toInt()} lbs"
-                            } else {
-                                "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
-                            }
-                        }
-                        "dropset" -> {
-                            if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
-                                val weights = set.weightsDetail.split(",")
-                                val reps = set.repsDetail.split(",")
-                                val drops = weights.zip(reps).joinToString(", ") { (w, r) -> "${r.trim()}@${w.trim()}" }
-                                "  $typeLabel Set ${set.setNumber}: ${set.reps}@${set.weight.toInt()}, $drops"
-                            } else {
-                                "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
-                            }
-                        }
-                        else -> "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
-                    }
-                }
-                val avgWeight = lastSets.map { it.weight }.average().toFloat()
-                val maxWeight = lastSets.maxOf { it.weight }
-                "Last time (${lastSets.size} sets):\n$setsSummary\n\n" +
-                        "Avg: $avgWeight lbs | Max: $maxWeight lbs\n" +
-                        "PR: $pr lbs"
-            } else {
-                "First time doing this exercise!"
+            // IMPROVEMENT #1: Custom dialog with proper button layout
+            val dialogView = LinearLayout(this@WorkoutDetailActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(50, 40, 50, 40)
             }
 
-            AlertDialog.Builder(this@WorkoutDetailActivity)
+            // Show history message
+            val messageText = TextView(this@WorkoutDetailActivity).apply {
+                val message = if (lastSets.isNotEmpty()) {
+                    val setsSummary = lastSets.joinToString("\n") { set ->
+                        val typeLabel = when (set.setType) {
+                            "working" -> "[W]"
+                            "warmup" -> "[WU]"
+                            "myoreps" -> "[MY]"
+                            "dropset" -> "[DS]"
+                            "negative" -> "[NEG]"
+                            "partial" -> "[PRT]"
+                            else -> "[W]"
+                        }
+
+                        when (set.setType) {
+                            "myoreps" -> {
+                                if (set.repsDetail.isNotEmpty()) {
+                                    "  $typeLabel Set ${set.setNumber}: ${set.reps}, ${set.repsDetail.replace(",", ", ")} @ ${set.weight.toInt()} lbs"
+                                } else {
+                                    "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
+                                }
+                            }
+                            "dropset" -> {
+                                if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
+                                    val weights = set.weightsDetail.split(",")
+                                    val reps = set.repsDetail.split(",")
+                                    val drops = weights.zip(reps).joinToString(", ") { (w, r) -> "${r.trim()}@${w.trim()}" }
+                                    "  $typeLabel Set ${set.setNumber}: ${set.reps}@${set.weight.toInt()}, $drops"
+                                } else {
+                                    "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
+                                }
+                            }
+                            else -> "  $typeLabel Set ${set.setNumber}: ${set.reps} @ ${set.weight.toInt()} lbs"
+                        }
+                    }
+                    val avgWeight = lastSets.map { it.weight }.average().toFloat()
+                    val maxWeight = lastSets.maxOf { it.weight }
+                    "Last time (${lastSets.size} sets):\n$setsSummary\n\n" +
+                            "Avg: $avgWeight lbs | Max: $maxWeight lbs\n" +
+                            "PR: $pr lbs"
+                } else {
+                    "First time doing this exercise!"
+                }
+                text = message
+                textSize = 14f
+                setPadding(0, 0, 0, 20)
+            }
+            dialogView.addView(messageText)
+
+            // Top buttons row: Blank Entry + Copy Last
+            val topButtonsRow = LinearLayout(this@WorkoutDetailActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            val blankButton = Button(this@WorkoutDetailActivity).apply {
+                text = "Blank Entry"
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginEnd = 8
+                }
+            }
+            topButtonsRow.addView(blankButton)
+
+            val copyButton = Button(this@WorkoutDetailActivity).apply {
+                text = "Copy Last"
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginStart = 8
+                }
+                isEnabled = lastSets.isNotEmpty()
+            }
+            topButtonsRow.addView(copyButton)
+
+            dialogView.addView(topButtonsRow)
+
+            // Spacer
+            dialogView.addView(View(this@WorkoutDetailActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 16
+                )
+            })
+
+            // View History button
+            val historyButton = Button(this@WorkoutDetailActivity).apply {
+                text = "View Full History"
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            dialogView.addView(historyButton)
+
+            // Create and show the dialog
+            val dialog = AlertDialog.Builder(this@WorkoutDetailActivity)
                 .setTitle(exerciseName)
-                .setMessage(message)
-                .setPositiveButton("Copy Last Workout") { _, _ ->
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        // Check if exercise already exists in this workout
-                        val existingExercises = db.workoutDao().getExercisesForWorkout(workoutId)
-                        val existingExercise = existingExercises.find { it.exerciseName == exerciseName }
+                .setView(dialogView)
+                .setNegativeButton("Cancel", null)
+                .create()
 
-                        if (existingExercise != null) {
-                            // Exercise exists - just add sets to it
-                            val existingSets = db.workoutDao().getSetsForExercise(existingExercise.id)
-                            val startingSetNumber = existingSets.size + 1
+            // Update button click listeners to dismiss dialog
+            blankButton.setOnClickListener {
+                dialog.dismiss()
+                saveExercise(exerciseName, bodyPartsList)
+            }
 
-                            lastSets.forEachIndexed { index, oldSet ->
-                                db.workoutDao().insertSet(
-                                    ExerciseSet(
-                                        exerciseId = existingExercise.id,
-                                        setNumber = startingSetNumber + index,
-                                        reps = oldSet.reps,
-                                        weight = oldSet.weight,
-                                        setType = oldSet.setType,
-                                        repsDetail = oldSet.repsDetail,
-                                        weightsDetail = oldSet.weightsDetail
-                                    )
-                                )
-                            }
+            copyButton.setOnClickListener {
+                dialog.dismiss()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    // Check if exercise already exists in this workout
+                    val existingExercises = db.workoutDao().getExercisesForWorkout(workoutId)
+                    val existingExercise = existingExercises.find { it.exerciseName == exerciseName }
 
-                            withContext(Dispatchers.Main) {
-                                loadExercises()
-                                Toast.makeText(this@WorkoutDetailActivity, "Added ${lastSets.size} sets", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            // Exercise doesn't exist - create it with sets
-                            val newExerciseId = db.workoutDao().insertExercise(
-                                Exercise(
-                                    workoutId = workoutId,
-                                    exerciseName = exerciseName,
-                                    bodyParts = bodyPartsList.joinToString(",")
+                    if (existingExercise != null) {
+                        // Exercise exists - just add sets to it
+                        val existingSets = db.workoutDao().getSetsForExercise(existingExercise.id)
+                        val startingSetNumber = existingSets.size + 1
+
+                        lastSets.forEachIndexed { index, oldSet ->
+                            db.workoutDao().insertSet(
+                                ExerciseSet(
+                                    exerciseId = existingExercise.id,
+                                    setNumber = startingSetNumber + index,
+                                    reps = oldSet.reps,
+                                    weight = oldSet.weight,
+                                    setType = oldSet.setType,
+                                    repsDetail = oldSet.repsDetail,
+                                    weightsDetail = oldSet.weightsDetail
                                 )
                             )
+                        }
 
-                            bodyPartsList.forEach { bodyPart ->
-                                db.workoutDao().insertBodyPart(
-                                    ExerciseBodyPart(exerciseId = newExerciseId, bodyPart = bodyPart)
+                        withContext(Dispatchers.Main) {
+                            loadExercises()
+                            Toast.makeText(this@WorkoutDetailActivity, "Added ${lastSets.size} sets", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        // Exercise doesn't exist - create it with sets
+                        val newExerciseId = db.workoutDao().insertExercise(
+                            Exercise(
+                                workoutId = workoutId,
+                                exerciseName = exerciseName,
+                                bodyParts = bodyPartsList.joinToString(",")
+                            )
+                        )
+
+                        bodyPartsList.forEach { bodyPart ->
+                            db.workoutDao().insertBodyPart(
+                                ExerciseBodyPart(exerciseId = newExerciseId, bodyPart = bodyPart)
+                            )
+                        }
+
+                        lastSets.forEachIndexed { index, oldSet ->
+                            db.workoutDao().insertSet(
+                                ExerciseSet(
+                                    exerciseId = newExerciseId,
+                                    setNumber = index + 1,
+                                    reps = oldSet.reps,
+                                    weight = oldSet.weight,
+                                    setType = oldSet.setType,
+                                    repsDetail = oldSet.repsDetail,
+                                    weightsDetail = oldSet.weightsDetail
                                 )
-                            }
+                            )
+                        }
 
-                            lastSets.forEachIndexed { index, oldSet ->
-                                db.workoutDao().insertSet(
-                                    ExerciseSet(
-                                        exerciseId = newExerciseId,
-                                        setNumber = index + 1,
-                                        reps = oldSet.reps,
-                                        weight = oldSet.weight,
-                                        setType = oldSet.setType,
-                                        repsDetail = oldSet.repsDetail,
-                                        weightsDetail = oldSet.weightsDetail
-                                    )
-                                )
-                            }
-
-                            withContext(Dispatchers.Main) {
-                                loadExercises()
-                                Toast.makeText(this@WorkoutDetailActivity, "Copied ${lastSets.size} sets", Toast.LENGTH_SHORT).show()
-                            }
+                        withContext(Dispatchers.Main) {
+                            loadExercises()
+                            Toast.makeText(this@WorkoutDetailActivity, "Copied ${lastSets.size} sets", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
-                .setNeutralButton("Add Empty") { _, _ ->
-                    // Add empty - NO DIALOG
-                    saveExercise(exerciseName, bodyPartsList)
-                }
-                .setNeutralButton("View Full History") { _, _ ->
-                    showFullExerciseHistory(exerciseName)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+            }
+
+            historyButton.setOnClickListener {
+                dialog.dismiss()
+                showFullExerciseHistory(exerciseName)
+            }
+
+            dialog.show()
         }
     }
 
