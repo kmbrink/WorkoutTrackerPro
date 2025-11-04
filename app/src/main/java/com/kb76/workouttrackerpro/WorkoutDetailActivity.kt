@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,7 +69,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
         adapter = ExerciseDetailAdapter(
             isEditable = true,
             onAddSet = { exerciseId -> showAddSetDialog(exerciseId) },
-            onEditExercise = { exercise -> showEditExerciseNameDialog(exercise) },
+            onEditExercise = { exercise -> showEditExerciseDialog(exercise) },
             onEditSet = { set -> showEditSetDialog(set) },
             onAddComment = { exercise -> showAddCommentDialog(exercise) },
             onEditExerciseBodyParts = { exercise -> showEditBodyPartsDialog(exercise) },
@@ -104,10 +105,8 @@ class WorkoutDetailActivity : AppCompatActivity() {
         fabAddExercise.visibility = View.VISIBLE
         fabAddExercise.setOnClickListener { showAddExerciseDialog() }
 
-
-        // Delete workout button
-        val deleteButton = findViewById<ExtendedFloatingActionButton>(R.id.deleteWorkoutButton)
-        deleteButton.setOnClickListener {
+        val deleteWorkoutButton = findViewById<Button>(R.id.deleteWorkoutButton)
+        deleteWorkoutButton.setOnClickListener {
             showDeleteWorkoutDialog()
         }
     }
@@ -116,7 +115,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
         onBackPressed()
         return true
     }
-
 
     private fun loadExercises() {
         lifecycleScope.launch {
@@ -509,73 +507,26 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 .setItems(arrayOf("Change Body Parts", "Delete Exercise")) { _, which ->
                     when (which) {
                         0 -> {
-                            BodyPartSelectorDialog(this@WorkoutDetailActivity, currentBodyParts) { newBodyParts ->
-                                lifecycleScope.launch(Dispatchers.IO) {
-                                    db.workoutDao().deleteBodyPartsForExercise(exercise.id)
-
-                                    newBodyParts.forEach { bodyPart ->
-                                        db.workoutDao().insertBodyPart(ExerciseBodyPart(exerciseId = exercise.id, bodyPart = bodyPart))
-                                    }
-
-                                    db.workoutDao().updateExercise(exercise.copy(bodyParts = newBodyParts.joinToString(",")))
-
-                                    withContext(Dispatchers.Main) { loadExercises() }
+                            lifecycleScope.launch {
+                                val availableBodyParts = withContext(Dispatchers.IO) {
+                                    db.workoutDao().getActiveBodyPartNames()
                                 }
-                            }.show()
-                        }
-                        1 -> showDeleteExerciseDialog(exercise)
-                    }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-    }
+                                BodyPartSelectorDialog(this@WorkoutDetailActivity, availableBodyParts, currentBodyParts) { newBodyParts ->
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        db.workoutDao().deleteBodyPartsForExercise(exercise.id)
 
-    private fun showEditExerciseNameDialog(exercise: Exercise) {
-        lifecycleScope.launch {
-            val exercisesWithCategories = withContext(Dispatchers.IO) {
-                db.workoutDao().getUniqueExerciseNamesWithCategories()
-            }
+                                        newBodyParts.forEach { bodyPart ->
+                                            db.workoutDao().insertBodyPart(ExerciseBodyPart(exerciseId = exercise.id, bodyPart = bodyPart))
+                                        }
 
-            // Build list with headers
-            val displayItems = mutableListOf<String>()
-            val exerciseNames = mutableListOf<String>()
+                                        db.workoutDao().updateExercise(exercise.copy(bodyParts = newBodyParts.joinToString(",")))
 
-            var lastCategory = ""
-            exercisesWithCategories.forEach { item ->
-                if (item.category != lastCategory) {
-                    displayItems.add("--- ${item.category.uppercase()} ---")
-                    exerciseNames.add("")
-                    lastCategory = item.category
-                }
-                displayItems.add("  ${item.fullName}")
-                exerciseNames.add(item.fullName)
-            }
-
-            AlertDialog.Builder(this@WorkoutDetailActivity)
-                .setTitle("Change Exercise")
-                .setItems(displayItems.toTypedArray()) { _, which ->
-                    val selectedName = exerciseNames[which]
-                    if (selectedName.isEmpty()) {
-                        // Clicked on a header, do nothing
-                        return@setItems
-                    } else {
-                        // Update the exercise with new name and default body parts
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            val exerciseName = db.workoutDao().getExerciseNameByName(selectedName)
-                            val newBodyParts = exerciseName?.defaultBodyParts ?: ""
-
-                            db.workoutDao().updateExercise(
-                                exercise.copy(
-                                    exerciseName = selectedName,
-                                    bodyParts = newBodyParts
-                                )
-                            )
-
-                            withContext(Dispatchers.Main) {
-                                loadExercises()
+                                        withContext(Dispatchers.Main) { loadExercises() }
+                                    }
+                                }.show()
                             }
                         }
+                        1 -> showDeleteExerciseDialog(exercise)
                     }
                 }
                 .setNegativeButton("Cancel", null)
@@ -840,7 +791,11 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 db.workoutDao().getBodyPartsForExercise(exercise.id).map { it.bodyPart }
             }
 
-            BodyPartSelectorDialog(this@WorkoutDetailActivity, currentBodyParts) { newBodyParts ->
+            val availableBodyParts = withContext(Dispatchers.IO) {
+                db.workoutDao().getActiveBodyPartNames()
+            }
+
+            BodyPartSelectorDialog(this@WorkoutDetailActivity, availableBodyParts, currentBodyParts) { newBodyParts ->
                 lifecycleScope.launch(Dispatchers.IO) {
                     db.workoutDao().deleteBodyPartsForExercise(exercise.id)
 

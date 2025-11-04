@@ -52,6 +52,7 @@ class AnalyticsActivity : AppCompatActivity() {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 currentTimePeriod = position
                 loadBodyPartStats()
+                loadQuickStats()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
@@ -463,30 +464,56 @@ class AnalyticsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val calendar = Calendar.getInstance()
-                calendar.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
-                calendar.set(Calendar.HOUR_OF_DAY, 0)
-                calendar.set(Calendar.MINUTE, 0)
-                calendar.set(Calendar.SECOND, 0)
-                calendar.set(Calendar.MILLISECOND, 0)
-                val startDate = calendar.timeInMillis
-
-                calendar.add(Calendar.DAY_OF_YEAR, 7)
-                calendar.set(Calendar.HOUR_OF_DAY, 23)
-                calendar.set(Calendar.MINUTE, 59)
-                calendar.set(Calendar.SECOND, 59)
-                calendar.set(Calendar.MILLISECOND, 999)
                 val endDate = calendar.timeInMillis
 
+                // Use currentTimePeriod to determine date range
+                when (currentTimePeriod) {
+                    0 -> {
+                        // This Week (Sunday to Saturday)
+                        calendar.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                        calendar.set(Calendar.HOUR_OF_DAY, 0)
+                        calendar.set(Calendar.MINUTE, 0)
+                        calendar.set(Calendar.SECOND, 0)
+                        calendar.set(Calendar.MILLISECOND, 0)
+                    }
+                    1 -> {
+                        // This Month
+                        calendar.set(Calendar.DAY_OF_MONTH, 1)
+                        calendar.set(Calendar.HOUR_OF_DAY, 0)
+                        calendar.set(Calendar.MINUTE, 0)
+                        calendar.set(Calendar.SECOND, 0)
+                        calendar.set(Calendar.MILLISECOND, 0)
+                    }
+                    2 -> {
+                        // Last 90 Days
+                        calendar.add(Calendar.DAY_OF_YEAR, -90)
+                        calendar.set(Calendar.HOUR_OF_DAY, 0)
+                        calendar.set(Calendar.MINUTE, 0)
+                        calendar.set(Calendar.SECOND, 0)
+                        calendar.set(Calendar.MILLISECOND, 0)
+                    }
+                }
+                val startDate = calendar.timeInMillis
+
                 val workoutCount = withContext(Dispatchers.IO) {
-                    db.workoutDao().getWorkoutCount(startDate, endDate)
+                    db.workoutDao().getWorkoutCount(startDate, System.currentTimeMillis())
                 }
                 val totalSets = withContext(Dispatchers.IO) {
-                    db.workoutDao().getTotalSets(startDate, endDate)
+                    db.workoutDao().getTotalSets(startDate, System.currentTimeMillis())
                 }
                 val totalVolume = withContext(Dispatchers.IO) {
-                    db.workoutDao().getTotalVolume(startDate, endDate)
+                    db.workoutDao().getTotalVolume(startDate, System.currentTimeMillis())
                 }
 
+
+                // Update Quick Stats title
+                val periodTitle = when (currentTimePeriod) {
+                    0 -> "This Week"
+                    1 -> "This Month"
+                    2 -> "Last 90 Days"
+                    else -> "This Week"
+                }
+                findViewById<TextView>(R.id.quickStatsTitle).text = periodTitle
                 findViewById<TextView>(R.id.workoutCountText).text = workoutCount.toString()
                 findViewById<TextView>(R.id.totalSetsText).text = totalSets.toString()
                 findViewById<TextView>(R.id.totalVolumeText).text = String.format("%,.0f", totalVolume)

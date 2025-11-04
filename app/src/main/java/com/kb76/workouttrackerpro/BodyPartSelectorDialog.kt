@@ -9,6 +9,7 @@ import androidx.appcompat.widget.AppCompatCheckBox
 
 class BodyPartSelectorDialog(
     context: Context,
+    private val availableBodyParts: List<String>, // Now passed in from database
     private val preSelected: List<String> = emptyList(),
     private val onComplete: (List<String>) -> Unit
 ) : Dialog(context) {
@@ -27,7 +28,7 @@ class BodyPartSelectorDialog(
             setPadding(50, 40, 50, 40)
         }
 
-        BodyParts.ALL.forEach { bodyPart ->
+        availableBodyParts.forEach { bodyPart ->
             val checkbox = AppCompatCheckBox(context).apply {
                 text = bodyPart
                 textSize = 18f

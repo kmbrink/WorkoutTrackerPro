@@ -160,11 +160,16 @@ class ManageExercisesActivity : AppCompatActivity() {
         val selectBodyPartsButton = Button(this).apply {
             text = "Select Body Parts"
             setOnClickListener {
-                BodyPartSelectorDialog(this@ManageExercisesActivity, selectedBodyParts) { newParts ->
-                    selectedBodyParts.clear()
-                    selectedBodyParts.addAll(newParts)
-                    bodyPartsText.text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
-                }.show()
+                lifecycleScope.launch {
+                    val availableBodyParts = withContext(Dispatchers.IO) {
+                        db.workoutDao().getActiveBodyPartNames()
+                    }
+                    BodyPartSelectorDialog(this@ManageExercisesActivity, availableBodyParts, selectedBodyParts) { newParts ->
+                        selectedBodyParts.clear()
+                        selectedBodyParts.addAll(newParts)
+                        bodyPartsText.text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
+                    }.show()
+                }
             }
         }
         dialogView.addView(selectBodyPartsButton)
@@ -295,11 +300,16 @@ class ManageExercisesActivity : AppCompatActivity() {
         val selectBodyPartsButton = Button(this).apply {
             text = "Select Body Parts"
             setOnClickListener {
-                BodyPartSelectorDialog(this@ManageExercisesActivity, selectedBodyParts) { newParts ->
-                    selectedBodyParts.clear()
-                    selectedBodyParts.addAll(newParts)
-                    bodyPartsText.text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
-                }.show()
+                lifecycleScope.launch {
+                    val availableBodyParts = withContext(Dispatchers.IO) {
+                        db.workoutDao().getActiveBodyPartNames()
+                    }
+                    BodyPartSelectorDialog(this@ManageExercisesActivity, availableBodyParts, selectedBodyParts) { newParts ->
+                        selectedBodyParts.clear()
+                        selectedBodyParts.addAll(newParts)
+                        bodyPartsText.text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
+                    }.show()
+                }
             }
         }
         dialogView.addView(selectBodyPartsButton)

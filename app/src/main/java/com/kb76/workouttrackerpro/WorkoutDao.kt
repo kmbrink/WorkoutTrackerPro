@@ -90,6 +90,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM body_parts WHERE isActive = 1 ORDER BY sortOrder, name")
     suspend fun getActiveBodyParts(): List<BodyPart>
 
+    @Query("SELECT name FROM body_parts WHERE isActive = 1 ORDER BY sortOrder, name")
+    suspend fun getActiveBodyPartNames(): List<String>
+
     @Insert
     suspend fun insertBodyPart(bodyPart: BodyPart): Long
 
