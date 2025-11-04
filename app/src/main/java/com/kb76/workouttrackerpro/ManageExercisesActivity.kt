@@ -292,24 +292,31 @@ class ManageExercisesActivity : AppCompatActivity() {
         }
         dialogView.addView(bodyPartsLabel)
 
-        val currentBodyParts = exercise.defaultBodyParts.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val selectedBodyParts = mutableListOf<String>().apply { addAll(currentBodyParts) }
+        // Load active body parts first to filter the current selections
+        lifecycleScope.launch {
+            val availableBodyParts = withContext(Dispatchers.IO) {
+                db.workoutDao().getActiveBodyPartNames()
+            }
 
-        val bodyPartsText = TextView(this).apply {
-            text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
-            textSize = 16f
-            setPadding(20, 20, 20, 20)
-            setBackgroundResource(android.R.drawable.edit_text)
-        }
-        dialogView.addView(bodyPartsText)
+            // Filter current body parts to only include ones that are still active
+            val currentBodyParts = exercise.defaultBodyParts
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && availableBodyParts.contains(it) }
 
-        val selectBodyPartsButton = Button(this).apply {
-            text = "Select Body Parts"
-            setOnClickListener {
-                lifecycleScope.launch {
-                    val availableBodyParts = withContext(Dispatchers.IO) {
-                        db.workoutDao().getActiveBodyPartNames()
-                    }
+            val selectedBodyParts = mutableListOf<String>().apply { addAll(currentBodyParts) }
+
+            val bodyPartsText = TextView(this@ManageExercisesActivity).apply {
+                text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
+                textSize = 16f
+                setPadding(20, 20, 20, 20)
+                setBackgroundResource(android.R.drawable.edit_text)
+            }
+            dialogView.addView(bodyPartsText)
+
+            val selectBodyPartsButton = Button(this@ManageExercisesActivity).apply {
+                text = "Select Body Parts"
+                setOnClickListener {
                     BodyPartSelectorDialog(this@ManageExercisesActivity, availableBodyParts, selectedBodyParts) { newParts ->
                         selectedBodyParts.clear()
                         selectedBodyParts.addAll(newParts)
@@ -317,40 +324,41 @@ class ManageExercisesActivity : AppCompatActivity() {
                     }.show()
                 }
             }
-        }
-        dialogView.addView(selectBodyPartsButton)
+            dialogView.addView(selectBodyPartsButton)
 
-        AlertDialog.Builder(this)
-            .setTitle("Edit Exercise")
-            .setView(dialogView)
-            .setPositiveButton("Save") { _, _ ->
-                val newName = nameInput.text.toString().trim()
-                val newCategory = CATEGORIES[categorySpinner.selectedItemPosition]
-                val newBodyParts = selectedBodyParts.joinToString(",")
+            // Show dialog after everything is loaded
+            AlertDialog.Builder(this@ManageExercisesActivity)
+                .setTitle("Edit Exercise")
+                .setView(dialogView)
+                .setPositiveButton("Save") { _, _ ->
+                    val newName = nameInput.text.toString().trim()
+                    val newCategory = CATEGORIES[categorySpinner.selectedItemPosition]
+                    val newBodyParts = selectedBodyParts.joinToString(",")
 
-                if (newName.isNotEmpty()) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        db.workoutDao().updateExerciseName(
-                            exercise.copy(
-                                fullName = newName,
-                                abbreviation = newName.take(3).uppercase(),
-                                category = newCategory,
-                                defaultBodyParts = newBodyParts
+                    if (newName.isNotEmpty()) {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            db.workoutDao().updateExerciseName(
+                                exercise.copy(
+                                    fullName = newName,
+                                    abbreviation = newName.take(3).uppercase(),
+                                    category = newCategory,
+                                    defaultBodyParts = newBodyParts
+                                )
                             )
-                        )
-                        withContext(Dispatchers.Main) {
-                            loadExercises()
-                            Toast.makeText(
-                                this@ManageExercisesActivity,
-                                "Exercise updated",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            withContext(Dispatchers.Main) {
+                                loadExercises()
+                                Toast.makeText(
+                                    this@ManageExercisesActivity,
+                                    "Exercise updated",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
     }
 
     private fun showDeleteDialog(exercise: ExerciseName) {

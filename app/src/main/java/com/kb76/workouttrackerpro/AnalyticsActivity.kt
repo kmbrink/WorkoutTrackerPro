@@ -374,14 +374,17 @@ class AnalyticsActivity : AppCompatActivity() {
                     }
                     displayStats(displayStats)
                 } else {
-                    // Show body part stats
+                    // Show body part stats - filter to only active body parts
+                    val activeBodyParts = withContext(Dispatchers.IO) {
+                        db.workoutDao().getActiveBodyPartNames()
+                    }
                     val stats = withContext(Dispatchers.IO) {
                         db.workoutDao().getBodyPartStats(startDate, endDate)
                     }
-                    // Convert to common format
-                    val displayStats = stats.map {
-                        DisplayStat(it.bodyPart, it.setCount)
-                    }
+                    // Convert to common format and filter to only active body parts
+                    val displayStats = stats
+                        .filter { activeBodyParts.contains(it.bodyPart) }
+                        .map { DisplayStat(it.bodyPart, it.setCount) }
                     displayStats(displayStats)
                 }
             } catch (e: Exception) {
