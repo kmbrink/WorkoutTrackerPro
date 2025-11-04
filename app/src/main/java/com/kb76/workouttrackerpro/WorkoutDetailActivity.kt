@@ -951,6 +951,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
+                isEnabled = lastSets.isNotEmpty()
             }
             dialogView.addView(historyButton)
 

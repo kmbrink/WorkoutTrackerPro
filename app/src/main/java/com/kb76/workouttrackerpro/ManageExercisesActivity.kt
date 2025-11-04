@@ -2,6 +2,12 @@ package com.kb76.workouttrackerpro
 
 import android.os.Bundle
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spannable
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Color
+import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -443,9 +449,9 @@ class ManageExercisesActivity : AppCompatActivity() {
             fun bind(exercise: ExerciseName) {
                 nameText.text = exercise.fullName
 
-                // Show default body parts only (category is now in header)
+                // Show default body parts
                 categoryText.text = if (exercise.defaultBodyParts.isNotEmpty()) {
-                    exercise.defaultBodyParts
+                    exercise.defaultBodyParts.replace(",", ", ")
                 } else {
                     "No body parts assigned"
                 }

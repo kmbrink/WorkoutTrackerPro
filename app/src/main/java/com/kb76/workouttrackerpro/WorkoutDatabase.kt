@@ -114,6 +114,22 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
 
             suspend fun populateDatabase(dao: WorkoutDao) {
+                // ========== BODY PARTS ==========
+                val bodyParts = listOf(
+                    "Chest", "Back", "Front Delts", "Side Delts", "Rear Delts",
+                    "Biceps", "Triceps", "Forearms",
+                    "Quads", "Hamstrings", "Glutes", "Calves",
+                    "Abs", "Obliques"
+                )
+                bodyParts.forEachIndexed { index, name ->
+                    dao.insertBodyPart(BodyPart(
+                        name = name,
+                        isActive = true,
+                        sortOrder = index,
+                        isCustom = false
+                    ))
+                }
+
                 // ========== CHEST (7 exercises) ==========
                 dao.insertExerciseName(ExerciseName(fullName = "Bench Press", abbreviation = "BP", defaultBodyParts = "Chest", category = "Chest"))
                 dao.insertExerciseName(ExerciseName(fullName = "Incline Bench Press", abbreviation = "IBP", defaultBodyParts = "Chests", category = "Chest"))
