@@ -16,6 +16,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Sealed class for list items
+sealed class ManageExerciseItem {
+    data class Header(val category: String) : ManageExerciseItem()
+    data class Exercise(val exerciseName: ExerciseName) : ManageExerciseItem()
+}
+
 class ManageExercisesActivity : AppCompatActivity() {
 
     private lateinit var db: WorkoutDatabase
@@ -62,7 +68,20 @@ class ManageExercisesActivity : AppCompatActivity() {
             val exercises = withContext(Dispatchers.IO) {
                 db.workoutDao().getAllExerciseNamesSync()
             }
-            adapter.updateExercises(exercises)
+
+            // Group exercises with category headers
+            val displayItems = mutableListOf<ManageExerciseItem>()
+            var lastCategory = ""
+
+            exercises.forEach { exercise ->
+                if (exercise.category != lastCategory) {
+                    displayItems.add(ManageExerciseItem.Header(exercise.category))
+                    lastCategory = exercise.category
+                }
+                displayItems.add(ManageExerciseItem.Exercise(exercise))
+            }
+
+            adapter.updateExercises(displayItems)
         }
     }
 
@@ -355,41 +374,71 @@ class ManageExercisesActivity : AppCompatActivity() {
     inner class ManageExercisesAdapter(
         private val onEdit: (ExerciseName) -> Unit,
         private val onLongClick: (ExerciseName) -> Unit
-    ) : RecyclerView.Adapter<ManageExercisesAdapter.ViewHolder>() {
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-        private var exercises = listOf<ExerciseName>()
+        private var items = listOf<ManageExerciseItem>()
 
-        fun updateExercises(newExercises: List<ExerciseName>) {
-            exercises = newExercises
+        // View type constants
+        private val VIEW_TYPE_HEADER = 0
+        private val VIEW_TYPE_EXERCISE = 1
+
+        fun updateExercises(newItems: List<ManageExerciseItem>) {
+            items = newItems
             notifyDataSetChanged()
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_manage_exercise, parent, false)
-            return ViewHolder(view)
+        override fun getItemViewType(position: Int): Int {
+            return when (items[position]) {
+                is ManageExerciseItem.Header -> VIEW_TYPE_HEADER
+                is ManageExerciseItem.Exercise -> VIEW_TYPE_EXERCISE
+            }
         }
 
-        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-            holder.bind(exercises[position])
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            return when (viewType) {
+                VIEW_TYPE_HEADER -> {
+                    val view = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_category_header, parent, false)
+                    HeaderViewHolder(view)
+                }
+                else -> {
+                    val view = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_manage_exercise, parent, false)
+                    ExerciseViewHolder(view)
+                }
+            }
         }
 
-        override fun getItemCount() = exercises.size
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val item = items[position]) {
+                is ManageExerciseItem.Header -> (holder as HeaderViewHolder).bind(item.category)
+                is ManageExerciseItem.Exercise -> (holder as ExerciseViewHolder).bind(item.exerciseName)
+            }
+        }
 
-        inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        override fun getItemCount() = items.size
+
+        inner class HeaderViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            private val headerText: TextView = itemView.findViewById(R.id.categoryHeaderText)
+
+            fun bind(category: String) {
+                headerText.text = "--- ${category.uppercase()} ---"
+            }
+        }
+
+        inner class ExerciseViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
             private val nameText: TextView = itemView.findViewById(R.id.exerciseName)
             private val categoryText: TextView = itemView.findViewById(R.id.exerciseCategory)
 
             fun bind(exercise: ExerciseName) {
                 nameText.text = exercise.fullName
 
-                // Show category and default body parts
-                val details = if (exercise.defaultBodyParts.isNotEmpty()) {
-                    "${exercise.category} • ${exercise.defaultBodyParts}"
+                // Show default body parts only (category is now in header)
+                categoryText.text = if (exercise.defaultBodyParts.isNotEmpty()) {
+                    exercise.defaultBodyParts
                 } else {
-                    exercise.category
+                    "No body parts assigned"
                 }
-                categoryText.text = details
 
                 // Click to edit
                 itemView.setOnClickListener {
