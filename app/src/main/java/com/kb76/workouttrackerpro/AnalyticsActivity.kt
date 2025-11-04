@@ -27,6 +27,10 @@ class AnalyticsActivity : AppCompatActivity() {
     private var trendsTimePeriod = 0
     private var trendsMinReps = 8
 
+    // Body parts/category view state
+    private var showByCategory = false  // false = body parts, true = categories
+    private var isStatsExpanded = false  // false = show top 5, true = show all
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_analytics)
@@ -87,9 +91,59 @@ class AnalyticsActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        // Toggle buttons for body parts vs categories
+        val bodyPartsButton = findViewById<TextView>(R.id.bodyPartsButton)
+        val categoriesButton = findViewById<TextView>(R.id.categoriesButton)
+        val statsTitle = findViewById<TextView>(R.id.statsTitle)
+
+        bodyPartsButton.setOnClickListener {
+            if (showByCategory) {
+                showByCategory = false
+                isStatsExpanded = false  // Reset expansion when switching
+                updateToggleButtonStyles()
+                statsTitle.text = "💪 Sets Per Body Part"
+                loadBodyPartStats()
+            }
+        }
+
+        categoriesButton.setOnClickListener {
+            if (!showByCategory) {
+                showByCategory = true
+                isStatsExpanded = false  // Reset expansion when switching
+                updateToggleButtonStyles()
+                statsTitle.text = "📂 Sets Per Category"
+                loadBodyPartStats()
+            }
+        }
+
         loadBodyPartStats()
         loadQuickStats()
         loadTrendsAndPRs()
+    }
+
+    private fun updateToggleButtonStyles() {
+        val bodyPartsButton = findViewById<TextView>(R.id.bodyPartsButton)
+        val categoriesButton = findViewById<TextView>(R.id.categoriesButton)
+
+        if (showByCategory) {
+            // Categories selected
+            bodyPartsButton.setBackgroundColor(0xFFE0E0E0.toInt())
+            bodyPartsButton.setTextColor(0xFF666666.toInt())
+            bodyPartsButton.setTypeface(null, android.graphics.Typeface.NORMAL)
+
+            categoriesButton.setBackgroundColor(0xFF2196F3.toInt())
+            categoriesButton.setTextColor(0xFFFFFFFF.toInt())
+            categoriesButton.setTypeface(null, android.graphics.Typeface.BOLD)
+        } else {
+            // Body parts selected
+            bodyPartsButton.setBackgroundColor(0xFF2196F3.toInt())
+            bodyPartsButton.setTextColor(0xFFFFFFFF.toInt())
+            bodyPartsButton.setTypeface(null, android.graphics.Typeface.BOLD)
+
+            categoriesButton.setBackgroundColor(0xFFE0E0E0.toInt())
+            categoriesButton.setTextColor(0xFF666666.toInt())
+            categoriesButton.setTypeface(null, android.graphics.Typeface.NORMAL)
+        }
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -308,18 +362,43 @@ class AnalyticsActivity : AppCompatActivity() {
                 }
                 val startDate = calendar.timeInMillis
 
-                val stats = withContext(Dispatchers.IO) {
-                    db.workoutDao().getBodyPartStats(startDate, endDate)
+                if (showByCategory) {
+                    // Show category stats
+                    val stats = withContext(Dispatchers.IO) {
+                        db.workoutDao().getCategoryStats(startDate, endDate)
+                    }
+                    // Convert to common format
+                    val displayStats = stats.map {
+                        DisplayStat(it.category ?: "Other", it.setCount)
+                    }
+                    displayStats(displayStats)
+                } else {
+                    // Show body part stats
+                    val stats = withContext(Dispatchers.IO) {
+                        db.workoutDao().getBodyPartStats(startDate, endDate)
+                    }
+                    // Convert to common format
+                    val displayStats = stats.map {
+                        DisplayStat(it.bodyPart, it.setCount)
+                    }
+                    displayStats(displayStats)
                 }
-
-                displayBodyPartStats(stats)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
     }
 
+    // Common display stat for both body parts and categories
+    data class DisplayStat(val name: String, val setCount: Int)
+
     private fun displayBodyPartStats(stats: List<WorkoutDao.BodyPartStat>) {
+        // Legacy function - redirect to new displayStats
+        val displayStats = stats.map { DisplayStat(it.bodyPart, it.setCount) }
+        displayStats(displayStats)
+    }
+
+    private fun displayStats(stats: List<DisplayStat>) {
         val container = findViewById<LinearLayout>(R.id.bodyPartStatsContainer)
         container.removeAllViews()
 
@@ -335,7 +414,14 @@ class AnalyticsActivity : AppCompatActivity() {
 
         val maxSets = stats.maxOf { it.setCount }
 
-        stats.forEach { stat ->
+        // Determine how many to show
+        val itemsToShow = if (isStatsExpanded || stats.size <= 5) {
+            stats
+        } else {
+            stats.take(5)
+        }
+
+        itemsToShow.forEach { stat ->
             val statView = LayoutInflater.from(this)
                 .inflate(R.layout.item_body_part_stat, container, false)
 
@@ -343,13 +429,33 @@ class AnalyticsActivity : AppCompatActivity() {
             val setCountText = statView.findViewById<TextView>(R.id.setCount)
             val progressBar = statView.findViewById<android.widget.ProgressBar>(R.id.progressBar)
 
-            bodyPartName.text = stat.bodyPart
+            bodyPartName.text = stat.name
             setCountText.text = "${stat.setCount} sets"
 
             val progress = (stat.setCount.toFloat() / maxSets * 100).toInt()
             progressBar.progress = progress
 
             container.addView(statView)
+        }
+
+        // Add expand/collapse button if there are more than 5 items
+        if (stats.size > 5) {
+            val expandButton = TextView(this).apply {
+                text = if (isStatsExpanded) {
+                    "Show Less ▲"
+                } else {
+                    "Show All (${stats.size}) ▼"
+                }
+                textSize = 14f
+                setTextColor(0xFF2196F3.toInt())
+                setPadding(16, 24, 16, 16)
+                gravity = android.view.Gravity.CENTER
+                setOnClickListener {
+                    isStatsExpanded = !isStatsExpanded
+                    displayStats(stats)  // Refresh display
+                }
+            }
+            container.addView(expandButton)
         }
     }
 
@@ -487,8 +593,10 @@ class AnalyticsActivity : AppCompatActivity() {
                 }
             }
 
+            // Sort by most recent workout first, then PRs, then % change
             trends.sortedWith(
-                compareByDescending<ExerciseTrend> { it.isNewPR }
+                compareByDescending<ExerciseTrend> { it.lastWorkoutDate }
+                    .thenByDescending { it.isNewPR }
                     .thenByDescending { it.percentChange }
             )
         }

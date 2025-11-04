@@ -192,6 +192,19 @@ interface WorkoutDao {
         }.sortedByDescending { it.setCount }
     }
 
+    // Get sets per category
+    @Query("""
+        SELECT en.category, COUNT(es.id) as setCount
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        INNER JOIN exercise_sets es ON e.id = es.exerciseId
+        LEFT JOIN exercise_names en ON e.exerciseName = en.fullName
+        WHERE w.date >= :startDate AND w.date <= :endDate
+        GROUP BY en.category
+        ORDER BY setCount DESC
+    """)
+    suspend fun getCategoryStats(startDate: Long, endDate: Long): List<CategoryStat>
+
     // Get first and last workout for each exercise in date range
     @Query("""
         SELECT e.exerciseName,
@@ -316,6 +329,11 @@ interface WorkoutDao {
 
     data class BodyPartStat(
         val bodyPart: String,
+        val setCount: Int
+    )
+
+    data class CategoryStat(
+        val category: String,
         val setCount: Int
     )
 

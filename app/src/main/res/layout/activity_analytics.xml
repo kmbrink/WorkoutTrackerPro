@@ -222,6 +222,7 @@
             android:layout_marginBottom="2dp">
 
             <TextView
+                android:id="@+id/statsTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -233,6 +234,45 @@
                 android:id="@+id/timePeriodSpinner"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <!-- Toggle buttons for Body Parts vs Categories -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="12dp"
+            android:gravity="center">
+
+            <TextView
+                android:id="@+id/bodyPartsButton"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:text="Body Parts"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="@android:color/white"
+                android:background="#2196F3"
+                android:gravity="center"
+                android:layout_marginEnd="4dp"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/categoriesButton"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:text="Categories"
+                android:textSize="14sp"
+                android:textColor="#666666"
+                android:background="#E0E0E0"
+                android:gravity="center"
+                android:layout_marginStart="4dp"
+                android:clickable="true"
+                android:focusable="true" />
+
         </LinearLayout>
 
         <LinearLayout
