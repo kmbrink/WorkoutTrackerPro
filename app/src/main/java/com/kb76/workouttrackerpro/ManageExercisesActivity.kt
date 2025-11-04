@@ -16,13 +16,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Sealed class for list items
-sealed class ManageExerciseItem {
-    data class Header(val category: String) : ManageExerciseItem()
-    data class Exercise(val exerciseName: ExerciseName) : ManageExerciseItem()
-}
-
 class ManageExercisesActivity : AppCompatActivity() {
+
+    // Sealed class for list items
+    sealed class ManageExerciseItem {
+        data class Header(val category: String) : ManageExerciseItem()
+        data class Exercise(val exerciseName: ExerciseName) : ManageExerciseItem()
+    }
 
     private lateinit var db: WorkoutDatabase
     private lateinit var adapter: ManageExercisesAdapter

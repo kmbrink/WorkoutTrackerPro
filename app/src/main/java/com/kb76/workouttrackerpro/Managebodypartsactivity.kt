@@ -33,8 +33,8 @@ class ManageBodyPartsActivity : AppCompatActivity() {
 
         val recyclerView = findViewById<RecyclerView>(R.id.bodyPartsRecyclerView)
         adapter = BodyPartsAdapter(
-            onToggle = { bodyPart: BodyPart -> toggleBodyPart(bodyPart) },
-            onDelete = { bodyPart: BodyPart -> showDeleteDialog(bodyPart) }
+            onToggle = { bodyPart -> toggleBodyPart(bodyPart) },
+            onDelete = { bodyPart -> showDeleteDialog(bodyPart) }
         )
         recyclerView.adapter = adapter
         recyclerView.layoutManager = LinearLayoutManager(this)
@@ -54,81 +54,56 @@ class ManageBodyPartsActivity : AppCompatActivity() {
 
     private fun loadBodyParts() {
         lifecycleScope.launch {
-            val bodyParts: List<BodyPart> = withContext(Dispatchers.IO) {
+            val bodyParts = withContext(Dispatchers.IO) {
                 db.workoutDao().getAllBodyParts()
             }
-
-            // Auto-seed if empty
-            if (bodyParts.isEmpty()) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        this@ManageBodyPartsActivity,
-                        "Body parts list empty. Seeding defaults...",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-                withContext(Dispatchers.IO) {
-                    seedDefaultBodyParts()
-                }
-                // Reload after seeding
-                val newBodyParts = withContext(Dispatchers.IO) {
-                    db.workoutDao().getAllBodyParts()
-                }
-                adapter.updateBodyParts(newBodyParts)
-            } else {
-                adapter.updateBodyParts(bodyParts)
-            }
-        }
-    }
-
-    private suspend fun seedDefaultBodyParts() {
-        val defaults = listOf(
-            "Chest", "Back", "Front Delts", "Side Delts", "Rear Delts",
-            "Biceps", "Triceps", "Forearms",
-            "Quads", "Hamstrings", "Glutes", "Calves",
-            "Abs", "Obliques"
-        )
-        defaults.forEachIndexed { index, name ->
-            db.workoutDao().insertBodyPart(
-                BodyPart(
-                    name = name,
-                    isActive = true,
-                    sortOrder = index,
-                    isCustom = false
-                )
-            )
+            adapter.updateBodyParts(bodyParts)
         }
     }
 
     private fun showAddBodyPartDialog() {
-        val input = EditText(this).apply {
-            hint = "Body part name"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            setPadding(40, 40, 40, 40)
+        val dialogView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(50, 40, 50, 40)
         }
+
+        val nameLabel = TextView(this).apply {
+            text = "Body Part Name:"
+            textSize = 14f
+            setTextColor(0xFF666666.toInt())
+        }
+        dialogView.addView(nameLabel)
+
+        val nameInput = EditText(this).apply {
+            hint = "e.g., Upper Chest, Lower Back"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        dialogView.addView(nameInput)
 
         AlertDialog.Builder(this)
             .setTitle("Add Body Part")
-            .setView(input)
+            .setView(dialogView)
             .setPositiveButton("Add") { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isNotEmpty()) {
+                val newName = nameInput.text.toString().trim()
+                if (newName.isNotEmpty()) {
                     lifecycleScope.launch(Dispatchers.IO) {
-                        // Get max sort order
-                        val maxSort = db.workoutDao().getMaxBodyPartSortOrder() ?: 0
+                        // Get max sort order and add 1
+                        val maxSortOrder = db.workoutDao().getMaxBodyPartSortOrder() ?: 0
+
                         db.workoutDao().insertBodyPart(
                             BodyPart(
-                                name = name,
+                                name = newName,
                                 isActive = true,
-                                sortOrder = maxSort + 1,
+                                sortOrder = maxSortOrder + 1,
                                 isCustom = true
                             )
                         )
+
                         withContext(Dispatchers.Main) {
                             loadBodyParts()
                             Toast.makeText(
                                 this@ManageBodyPartsActivity,
-                                "Added $name",
+                                "Added $newName",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -154,15 +129,15 @@ class ManageBodyPartsActivity : AppCompatActivity() {
         if (!bodyPart.isCustom) {
             Toast.makeText(
                 this,
-                "Cannot delete default body parts. You can hide them instead.",
-                Toast.LENGTH_LONG
+                "Cannot delete default body parts",
+                Toast.LENGTH_SHORT
             ).show()
             return
         }
 
         AlertDialog.Builder(this)
             .setTitle("Delete Body Part")
-            .setMessage("Delete ${bodyPart.name}?")
+            .setMessage("Delete ${bodyPart.name}?\n\nThis won't affect your workout history.")
             .setPositiveButton("Delete") { _, _ ->
                 lifecycleScope.launch(Dispatchers.IO) {
                     db.workoutDao().deleteBodyPart(bodyPart)
@@ -180,7 +155,7 @@ class ManageBodyPartsActivity : AppCompatActivity() {
             .show()
     }
 
-    class BodyPartsAdapter(
+    inner class BodyPartsAdapter(
         private val onToggle: (BodyPart) -> Unit,
         private val onDelete: (BodyPart) -> Unit
     ) : RecyclerView.Adapter<BodyPartsAdapter.ViewHolder>() {
@@ -199,49 +174,43 @@ class ManageBodyPartsActivity : AppCompatActivity() {
         }
 
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-            holder.bind(bodyParts[position], onToggle, onDelete)
+            holder.bind(bodyParts[position])
         }
 
         override fun getItemCount() = bodyParts.size
 
-        class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            private val nameText: TextView = itemView.findViewById(R.id.bodyPartName)
+        inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
             private val checkbox: CheckBox = itemView.findViewById(R.id.bodyPartCheckbox)
-            private val deleteButton: ImageButton = itemView.findViewById(R.id.bodyPartDelete)
+            private val nameText: TextView = itemView.findViewById(R.id.bodyPartName)
             private val customBadge: TextView = itemView.findViewById(R.id.customBadge)
+            private val deleteButton: ImageButton = itemView.findViewById(R.id.bodyPartDelete)
 
-            fun bind(
-                bodyPart: BodyPart,
-                onToggle: (BodyPart) -> Unit,
-                onDelete: (BodyPart) -> Unit
-            ) {
+            fun bind(bodyPart: BodyPart) {
                 nameText.text = bodyPart.name
-
-                // CRITICAL FIX: Clear listener before updating state
-                checkbox.setOnCheckedChangeListener(null)
                 checkbox.isChecked = bodyPart.isActive
 
-                // Set listener to toggle - simplified, no conditional check
+                // Show custom badge for custom body parts
+                customBadge.visibility = if (bodyPart.isCustom) View.VISIBLE else View.GONE
+
+                // Only show delete button for custom body parts
+                deleteButton.visibility = if (bodyPart.isCustom) View.VISIBLE else View.INVISIBLE
+
+                // Toggle active state
                 checkbox.setOnCheckedChangeListener { _, _ ->
                     onToggle(bodyPart)
                 }
 
-                // Show "CUSTOM" badge for user-added body parts
-                if (bodyPart.isCustom) {
-                    customBadge.visibility = View.VISIBLE
-                } else {
-                    customBadge.visibility = View.GONE
-                }
-
-                // Can only delete custom body parts
-                deleteButton.isEnabled = bodyPart.isCustom
-                deleteButton.alpha = if (bodyPart.isCustom) 1.0f else 0.3f
-
+                // Delete custom body part
                 deleteButton.setOnClickListener {
                     if (bodyPart.isCustom) {
                         onDelete(bodyPart)
                     }
                 }
+
+                // Grey out inactive body parts
+                val alpha = if (bodyPart.isActive) 1.0f else 0.5f
+                nameText.alpha = alpha
+                customBadge.alpha = alpha
             }
         }
     }

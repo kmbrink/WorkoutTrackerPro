@@ -10,7 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,12 +100,14 @@ class WorkoutDetailActivity : AppCompatActivity() {
         loadExercises()
 
         // Always show add exercise button
-        val fabAddExercise = findViewById<FloatingActionButton>(R.id.fabAddExercise)
+        val fabAddExercise = findViewById<ExtendedFloatingActionButton>(R.id.fabAddExercise)
         fabAddExercise.visibility = View.VISIBLE
         fabAddExercise.setOnClickListener { showAddExerciseDialog() }
 
-        val deleteWorkoutButton = findViewById<Button>(R.id.deleteWorkoutButton)
-        deleteWorkoutButton.setOnClickListener {
+
+        // Delete workout button
+        val deleteButton = findViewById<ExtendedFloatingActionButton>(R.id.deleteWorkoutButton)
+        deleteButton.setOnClickListener {
             showDeleteWorkoutDialog()
         }
     }
@@ -114,6 +116,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
         onBackPressed()
         return true
     }
+
 
     private fun loadExercises() {
         lifecycleScope.launch {
