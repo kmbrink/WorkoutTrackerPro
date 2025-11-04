@@ -37,6 +37,16 @@
             android:name=".ExerciseProgressActivity"
             android:parentActivityName=".AnalyticsActivity"
             android:exported="false" />
+        <activity
+            android:name=".SettingsActivity"
+            android:label="Settings"
+            android:parentActivityName=".MainActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ManageBodyPartsActivity"
+            android:label="Manage Body Parts"
+            android:parentActivityName=".SettingsActivity"
+            android:exported="false" />
     </application>
 
 </manifest>

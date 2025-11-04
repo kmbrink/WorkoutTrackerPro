@@ -82,6 +82,26 @@ interface WorkoutDao {
     @Query("SELECT * FROM exercise_names WHERE fullName = :exerciseName LIMIT 1")
     suspend fun getExerciseNameByName(exerciseName: String): ExerciseName?
 
+    // ========== BODY PARTS MANAGEMENT ==========
+
+    @Query("SELECT * FROM body_parts ORDER BY sortOrder, name")
+    suspend fun getAllBodyParts(): List<BodyPart>
+
+    @Query("SELECT * FROM body_parts WHERE isActive = 1 ORDER BY sortOrder, name")
+    suspend fun getActiveBodyParts(): List<BodyPart>
+
+    @Insert
+    suspend fun insertBodyPart(bodyPart: BodyPart): Long
+
+    @Update
+    suspend fun updateBodyPart(bodyPart: BodyPart)
+
+    @Delete
+    suspend fun deleteBodyPart(bodyPart: BodyPart)
+
+    @Query("SELECT MAX(sortOrder) FROM body_parts")
+    suspend fun getMaxBodyPartSortOrder(): Int?
+
     // Update exercise name
     @Update
     suspend fun updateExerciseName(exerciseName: ExerciseName)
@@ -131,9 +151,11 @@ interface WorkoutDao {
                 WHEN 'Chest' THEN 1
                 WHEN 'Back' THEN 2
                 WHEN 'Legs' THEN 3
-                WHEN 'Arms - Biceps' THEN 4
-                WHEN 'Arms - Triceps' THEN 5
-                ELSE 6
+                WHEN 'Shoulders' THEN 4
+                WHEN 'Arms' THEN 5
+                WHEN 'Core' THEN 6
+                WHEN 'Other' THEN 7
+                ELSE 8
             END,
             fullName
     """)

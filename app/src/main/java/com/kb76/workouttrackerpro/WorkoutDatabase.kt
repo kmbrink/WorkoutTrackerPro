@@ -10,8 +10,8 @@ import kotlinx.coroutines.launch
 import androidx.room.migration.Migration
 
 @Database(
-    entities = [Workout::class, Exercise::class, ExerciseSet::class, ExerciseName::class, ExerciseBodyPart::class],
-    version = 5,
+    entities = [Workout::class, Exercise::class, ExerciseSet::class, ExerciseName::class, ExerciseBodyPart::class, BodyPart::class],
+    version = 6,
     exportSchema = false
 )
 abstract class WorkoutDatabase : RoomDatabase() {
@@ -59,6 +59,35 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Create body_parts table
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS body_parts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        isActive INTEGER NOT NULL DEFAULT 1,
+                        sortOrder INTEGER NOT NULL DEFAULT 0,
+                        isCustom INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+
+                // Seed default body parts (14 items - expanded list)
+                val defaults = listOf(
+                    "Chest", "Back", "Front Delts", "Side Delts", "Rear Delts",
+                    "Biceps", "Triceps", "Forearms",
+                    "Quads", "Hamstrings", "Glutes", "Calves",
+                    "Abs", "Obliques"
+                )
+                defaults.forEachIndexed { index, name ->
+                    database.execSQL(
+                        "INSERT INTO body_parts (name, sortOrder, isCustom, isActive) VALUES (?, ?, 0, 1)",
+                        arrayOf(name, index)
+                    )
+                }
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope): WorkoutDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -66,7 +95,7 @@ abstract class WorkoutDatabase : RoomDatabase() {
                     WorkoutDatabase::class.java,
                     "workout_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .addCallback(WorkoutDatabaseCallback(scope))
                     .build()
 
@@ -85,27 +114,70 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
 
             suspend fun populateDatabase(dao: WorkoutDao) {
-                // Common chest exercises
+                // ========== CHEST (7 exercises) ==========
                 dao.insertExerciseName(ExerciseName(fullName = "Bench Press", abbreviation = "BP", defaultBodyParts = "Chest,Triceps", category = "Chest"))
                 dao.insertExerciseName(ExerciseName(fullName = "Incline Bench Press", abbreviation = "IBP", defaultBodyParts = "Chest,Triceps", category = "Chest"))
-                dao.insertExerciseName(ExerciseName(fullName = "DB Bench Press", abbreviation = "DBB", defaultBodyParts = "Chest,Triceps", category = "Chest"))
+                dao.insertExerciseName(ExerciseName(fullName = "Decline Bench Press", abbreviation = "DBP", defaultBodyParts = "Chest,Triceps", category = "Chest"))
+                dao.insertExerciseName(ExerciseName(fullName = "DB Bench Press", abbreviation = "DBBP", defaultBodyParts = "Chest,Triceps", category = "Chest"))
                 dao.insertExerciseName(ExerciseName(fullName = "Incline DB Bench Press", abbreviation = "IDBP", defaultBodyParts = "Chest,Triceps", category = "Chest"))
+                dao.insertExerciseName(ExerciseName(fullName = "Cable Fly", abbreviation = "CF", defaultBodyParts = "Chest", category = "Chest"))
+                dao.insertExerciseName(ExerciseName(fullName = "Push-Up", abbreviation = "PU", defaultBodyParts = "Chest,Triceps", category = "Chest"))
 
-                // Back exercises
+                // ========== BACK (8 exercises) ==========
                 dao.insertExerciseName(ExerciseName(fullName = "Pull Up", abbreviation = "PU", defaultBodyParts = "Back,Biceps", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "Chin Up", abbreviation = "CU", defaultBodyParts = "Back,Biceps", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "Barbell Row", abbreviation = "BR", defaultBodyParts = "Back,Biceps", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "DB Row", abbreviation = "DBR", defaultBodyParts = "Back,Biceps", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "Lat Pulldown", abbreviation = "LP", defaultBodyParts = "Back,Biceps", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "Seated Cable Row", abbreviation = "SCR", defaultBodyParts = "Back,Biceps", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "Face Pull", abbreviation = "FP", defaultBodyParts = "Rear Delts,Back", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "Deadlift", abbreviation = "DL", defaultBodyParts = "Back,Glutes,Hamstrings", category = "Back"))
 
-                // Leg exercises
+                // ========== LEGS (10 exercises) ==========
                 dao.insertExerciseName(ExerciseName(fullName = "Squat", abbreviation = "SQ", defaultBodyParts = "Quads,Glutes", category = "Legs"))
-                dao.insertExerciseName(ExerciseName(fullName = "Deadlift", abbreviation = "DL", defaultBodyParts = "Back,Glutes,Hamstrings", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Front Squat", abbreviation = "FS", defaultBodyParts = "Quads,Glutes", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Leg Press", abbreviation = "LP", defaultBodyParts = "Quads,Glutes", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Romanian Deadlift", abbreviation = "RDL", defaultBodyParts = "Hamstrings,Glutes", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Leg Curl", abbreviation = "LC", defaultBodyParts = "Hamstrings", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Leg Extension", abbreviation = "LE", defaultBodyParts = "Quads", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Bulgarian Split Squat", abbreviation = "BSS", defaultBodyParts = "Quads,Glutes", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Calf Raise", abbreviation = "CR", defaultBodyParts = "Calves", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Lunges", abbreviation = "LUN", defaultBodyParts = "Quads,Glutes", category = "Legs"))
+                dao.insertExerciseName(ExerciseName(fullName = "Hip Thrust", abbreviation = "HT", defaultBodyParts = "Glutes", category = "Legs"))
 
-                // Bicep exercises
-                dao.insertExerciseName(ExerciseName(fullName = "Barbell Curl", abbreviation = "BC", defaultBodyParts = "Biceps", category = "Arms - Biceps"))
-                dao.insertExerciseName(ExerciseName(fullName = "Seated Curl", abbreviation = "SC", defaultBodyParts = "Biceps", category = "Arms - Biceps"))
-                dao.insertExerciseName(ExerciseName(fullName = "Hammer Curl", abbreviation = "HC", defaultBodyParts = "Biceps", category = "Arms - Biceps"))
+                // ========== SHOULDERS (8 exercises) ==========
+                dao.insertExerciseName(ExerciseName(fullName = "Overhead Press", abbreviation = "OHP", defaultBodyParts = "Front Delts,Triceps", category = "Shoulders"))
+                dao.insertExerciseName(ExerciseName(fullName = "DB Shoulder Press", abbreviation = "DBSP", defaultBodyParts = "Front Delts,Side Delts,Triceps", category = "Shoulders"))
+                dao.insertExerciseName(ExerciseName(fullName = "Lateral Raise", abbreviation = "LR", defaultBodyParts = "Side Delts", category = "Shoulders"))
+                dao.insertExerciseName(ExerciseName(fullName = "Front Raise", abbreviation = "FR", defaultBodyParts = "Front Delts", category = "Shoulders"))
+                dao.insertExerciseName(ExerciseName(fullName = "Reverse Fly", abbreviation = "RF", defaultBodyParts = "Rear Delts", category = "Shoulders"))
+                dao.insertExerciseName(ExerciseName(fullName = "Arnold Press", abbreviation = "AP", defaultBodyParts = "Front Delts,Side Delts", category = "Shoulders"))
+                dao.insertExerciseName(ExerciseName(fullName = "Upright Row", abbreviation = "UR", defaultBodyParts = "Side Delts,Front Delts", category = "Shoulders"))
+                dao.insertExerciseName(ExerciseName(fullName = "Shrug", abbreviation = "SHR", defaultBodyParts = "Back", category = "Shoulders"))
 
-                // Tricep exercises
-                dao.insertExerciseName(ExerciseName(fullName = "Tricep Pushdown", abbreviation = "TPD", defaultBodyParts = "Triceps", category = "Arms - Triceps"))
-                dao.insertExerciseName(ExerciseName(fullName = "Tricep Extension", abbreviation = "TE", defaultBodyParts = "Triceps", category = "Arms - Triceps"))
+                // ========== ARMS (10 exercises) ==========
+                dao.insertExerciseName(ExerciseName(fullName = "Barbell Curl", abbreviation = "BC", defaultBodyParts = "Biceps", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "DB Curl", abbreviation = "DBC", defaultBodyParts = "Biceps", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Hammer Curl", abbreviation = "HC", defaultBodyParts = "Biceps,Forearms", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Preacher Curl", abbreviation = "PC", defaultBodyParts = "Biceps", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Cable Curl", abbreviation = "CC", defaultBodyParts = "Biceps", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Tricep Pushdown", abbreviation = "TPD", defaultBodyParts = "Triceps", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Overhead Tricep Extension", abbreviation = "OTE", defaultBodyParts = "Triceps", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Skull Crusher", abbreviation = "SC", defaultBodyParts = "Triceps", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Dips", abbreviation = "DIP", defaultBodyParts = "Triceps,Chest", category = "Arms"))
+                dao.insertExerciseName(ExerciseName(fullName = "Close-Grip Bench Press", abbreviation = "CGBP", defaultBodyParts = "Triceps,Chest", category = "Arms"))
+
+                // ========== CORE (6 exercises) ==========
+                dao.insertExerciseName(ExerciseName(fullName = "Plank", abbreviation = "PLK", defaultBodyParts = "Abs,Obliques", category = "Core"))
+                dao.insertExerciseName(ExerciseName(fullName = "Crunch", abbreviation = "CRN", defaultBodyParts = "Abs", category = "Core"))
+                dao.insertExerciseName(ExerciseName(fullName = "Leg Raise", abbreviation = "LR", defaultBodyParts = "Abs", category = "Core"))
+                dao.insertExerciseName(ExerciseName(fullName = "Russian Twist", abbreviation = "RT", defaultBodyParts = "Obliques", category = "Core"))
+                dao.insertExerciseName(ExerciseName(fullName = "Cable Crunch", abbreviation = "CC", defaultBodyParts = "Abs", category = "Core"))
+                dao.insertExerciseName(ExerciseName(fullName = "Ab Wheel", abbreviation = "AW", defaultBodyParts = "Abs", category = "Core"))
+
+                // ========== OTHER (2 exercises) ==========
+                dao.insertExerciseName(ExerciseName(fullName = "Cardio Session", abbreviation = "CAR", defaultBodyParts = "", category = "Other"))
+                dao.insertExerciseName(ExerciseName(fullName = "Stretching", abbreviation = "STR", defaultBodyParts = "", category = "Other"))
             }
         }
     }

@@ -178,7 +178,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
 
     private fun showAddNewExerciseDialog() {
-        val categories = arrayOf("Chest", "Back", "Legs", "Shoulders", "Arms - Biceps", "Arms - Triceps", "Core", "Cardio", "Other")
+        val categories = arrayOf("Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Other")
 
         AlertDialog.Builder(this)
             .setTitle("Select Category")
