@@ -68,7 +68,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
         adapter = ExerciseDetailAdapter(
             isEditable = true,
             onAddSet = { exerciseId -> showAddSetDialog(exerciseId) },
-            onEditExercise = { exercise -> showEditExerciseDialog(exercise) },
+            onEditExercise = { exercise -> showEditExerciseNameDialog(exercise) },
             onEditSet = { set -> showEditSetDialog(set) },
             onAddComment = { exercise -> showAddCommentDialog(exercise) },
             onEditExerciseBodyParts = { exercise -> showEditBodyPartsDialog(exercise) },
@@ -524,6 +524,58 @@ class WorkoutDetailActivity : AppCompatActivity() {
                             }.show()
                         }
                         1 -> showDeleteExerciseDialog(exercise)
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun showEditExerciseNameDialog(exercise: Exercise) {
+        lifecycleScope.launch {
+            val exercisesWithCategories = withContext(Dispatchers.IO) {
+                db.workoutDao().getUniqueExerciseNamesWithCategories()
+            }
+
+            // Build list with headers
+            val displayItems = mutableListOf<String>()
+            val exerciseNames = mutableListOf<String>()
+
+            var lastCategory = ""
+            exercisesWithCategories.forEach { item ->
+                if (item.category != lastCategory) {
+                    displayItems.add("--- ${item.category.uppercase()} ---")
+                    exerciseNames.add("")
+                    lastCategory = item.category
+                }
+                displayItems.add("  ${item.fullName}")
+                exerciseNames.add(item.fullName)
+            }
+
+            AlertDialog.Builder(this@WorkoutDetailActivity)
+                .setTitle("Change Exercise")
+                .setItems(displayItems.toTypedArray()) { _, which ->
+                    val selectedName = exerciseNames[which]
+                    if (selectedName.isEmpty()) {
+                        // Clicked on a header, do nothing
+                        return@setItems
+                    } else {
+                        // Update the exercise with new name and default body parts
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val exerciseName = db.workoutDao().getExerciseNameByName(selectedName)
+                            val newBodyParts = exerciseName?.defaultBodyParts ?: ""
+
+                            db.workoutDao().updateExercise(
+                                exercise.copy(
+                                    exerciseName = selectedName,
+                                    bodyParts = newBodyParts
+                                )
+                            )
+
+                            withContext(Dispatchers.Main) {
+                                loadExercises()
+                            }
+                        }
                     }
                 }
                 .setNegativeButton("Cancel", null)

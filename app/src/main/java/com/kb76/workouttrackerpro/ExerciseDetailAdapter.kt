@@ -51,6 +51,7 @@ class ExerciseDetailAdapter(
         private val addSetButton: Button = itemView.findViewById(R.id.addSetButton)
         private val commentButton: Button = itemView.findViewById(R.id.commentButton)
         private val historyButton: Button = itemView.findViewById(R.id.historyButton)
+        private val deleteExerciseButton: Button = itemView.findViewById(R.id.deleteExerciseButton)
         private val commentText: TextView = itemView.findViewById(R.id.commentText)
 
         fun bind(exerciseWithSets: ExerciseWithSets) {
@@ -141,25 +142,19 @@ class ExerciseDetailAdapter(
             if (isEditable) {
                 addSetButton.visibility = View.VISIBLE
                 commentButton.visibility = View.VISIBLE
+                deleteExerciseButton.visibility = View.VISIBLE
                 historyButton.visibility = View.VISIBLE
                 addSetButton.setOnClickListener { onAddSet(exercise.id) }
                 commentButton.setOnClickListener { onAddComment(exercise) }
+                deleteExerciseButton.setOnClickListener { onDeleteExercise(exercise) }
                 historyButton.setOnClickListener { onViewHistory(exercise.exerciseName) }
                 exerciseNameText.setOnLongClickListener {
-                    val options = arrayOf("Edit Exercise Name", "Delete Exercise")
-                    AlertDialog.Builder(itemView.context)
-                        .setTitle(exercise.exerciseName)
-                        .setItems(options) { _, which ->
-                            when (which) {
-                                0 -> onEditExercise(exercise)
-                                1 -> onDeleteExercise(exercise)
-                            }
-                        }
-                        .show()
+                    onEditExercise(exercise)
                     true
                 }
             } else {
                 addSetButton.visibility = View.GONE
+                deleteExerciseButton.visibility = View.GONE
                 commentButton.visibility = View.GONE
                 historyButton.visibility = View.GONE
             }

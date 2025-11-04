@@ -65,6 +65,16 @@
                 android:text="📊"
                 style="?attr/materialButtonOutlinedStyle" />
 
+            <Button
+                android:id="@+id/deleteExerciseButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="🗑️"
+                android:textColor="#F44336"
+                style="?attr/materialButtonOutlinedStyle"
+                app:strokeColor="#F44336" />
+
         </LinearLayout>
 
         <TextView
@@ -79,5 +89,3 @@
     </LinearLayout>
 
 </androidx.cardview.widget.CardView>
-
-
