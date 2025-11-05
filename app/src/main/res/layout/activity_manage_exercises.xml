@@ -17,7 +17,7 @@
             android:id="@+id/instructionText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Tap to edit • Long-press for options"
+            android:text="Tap to edit"
             android:textSize="14sp"
             android:padding="16dp"
             android:textColor="#666666"

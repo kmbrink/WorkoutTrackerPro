@@ -50,8 +50,7 @@ class ManageExercisesActivity : AppCompatActivity() {
 
         val recyclerView = findViewById<RecyclerView>(R.id.exercisesRecyclerView)
         adapter = ManageExercisesAdapter(
-            onEdit = { exercise -> showEditExerciseDialog(exercise) },
-            onLongClick = { exercise -> showOptionsDialog(exercise) }
+            onEdit = { exercise -> showEditExerciseDialog(exercise) }
         )
         recyclerView.adapter = adapter
         recyclerView.layoutManager = LinearLayoutManager(this)
@@ -213,21 +212,6 @@ class ManageExercisesActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showOptionsDialog(exercise: ExerciseName) {
-        val options = arrayOf("Edit", "Delete", "Cancel")
-
-        AlertDialog.Builder(this)
-            .setTitle(exercise.fullName)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showEditExerciseDialog(exercise) // Edit
-                    1 -> showDeleteDialog(exercise) // Delete
-                    // 2 is Cancel - do nothing
-                }
-            }
-            .show()
-    }
-
     private fun showEditExerciseDialog(exercise: ExerciseName) {
         val dialogView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -356,6 +340,9 @@ class ManageExercisesActivity : AppCompatActivity() {
                         }
                     }
                 }
+                .setNeutralButton("Delete") { _, _ ->
+                    showDeleteDialog(exercise)
+                }
                 .setNegativeButton("Cancel", null)
                 .show()
         }
@@ -396,8 +383,7 @@ class ManageExercisesActivity : AppCompatActivity() {
     }
 
     inner class ManageExercisesAdapter(
-        private val onEdit: (ExerciseName) -> Unit,
-        private val onLongClick: (ExerciseName) -> Unit
+        private val onEdit: (ExerciseName) -> Unit
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private var items = listOf<ManageExerciseItem>()
@@ -467,12 +453,6 @@ class ManageExercisesActivity : AppCompatActivity() {
                 // Click to edit
                 itemView.setOnClickListener {
                     onEdit(exercise)
-                }
-
-                // Long press for options (Edit/Delete/Cancel)
-                itemView.setOnLongClickListener {
-                    onLongClick(exercise)
-                    true
                 }
             }
         }

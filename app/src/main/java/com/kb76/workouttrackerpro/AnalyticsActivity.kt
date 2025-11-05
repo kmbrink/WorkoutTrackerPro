@@ -786,6 +786,7 @@ class AnalyticsActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Volume Calculation")
             .setMessage("Counts weight × reps for all working sets, including the main set of drop set and myorep exercises—but not the follow-up drops or myorep clusters.\n\n" +
+                    "⚠️ Doesn't distinguish between bilateral and unilateral exercises (e.g., barbell vs dumbbell curls).\n\n" +
                     "💪 Fun to track, but not a perfect training metric!")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()

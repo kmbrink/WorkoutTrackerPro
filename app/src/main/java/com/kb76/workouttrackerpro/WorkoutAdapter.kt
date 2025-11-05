@@ -33,6 +33,7 @@ class WorkoutAdapter(private val onWorkoutClick: (Workout) -> Unit) :
     class WorkoutViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val dateText: TextView = itemView.findViewById(R.id.dateText)
         private val summaryText: TextView = itemView.findViewById(R.id.summaryText)
+        private val notesText: TextView = itemView.findViewById(R.id.notesText)
 
         fun bind(workoutWithDetails: WorkoutWithDetails, onClick: (Workout) -> Unit) {
             val workout = workoutWithDetails.workout
@@ -59,6 +60,14 @@ class WorkoutAdapter(private val onWorkoutClick: (Workout) -> Unit) :
             }
 
             summaryText.text = summary
+
+            // Display first line of notes if they exist
+            if (workout.notes.isNotBlank()) {
+                notesText.text = workout.notes.lines().first().trim()
+                notesText.visibility = View.VISIBLE
+            } else {
+                notesText.visibility = View.GONE
+            }
 
             itemView.setOnClickListener { onClick(workout) }
         }

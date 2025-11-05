@@ -187,6 +187,9 @@ class ManageBodyPartsActivity : AppCompatActivity() {
 
             fun bind(bodyPart: BodyPart) {
                 nameText.text = bodyPart.name
+
+                // CRITICAL: Remove listener before setting checked state to prevent triggering on recycled views
+                checkbox.setOnCheckedChangeListener(null)
                 checkbox.isChecked = bodyPart.isActive
 
                 // Show custom badge for custom body parts
@@ -195,7 +198,7 @@ class ManageBodyPartsActivity : AppCompatActivity() {
                 // Only show delete button for custom body parts
                 deleteButton.visibility = if (bodyPart.isCustom) View.VISIBLE else View.INVISIBLE
 
-                // Toggle active state
+                // Toggle active state - set listener AFTER setting checked state
                 checkbox.setOnCheckedChangeListener { _, _ ->
                     onToggle(bodyPart)
                 }
