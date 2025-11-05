@@ -37,13 +37,14 @@ class SettingsActivity : AppCompatActivity() {
             SettingsItem("🗑️ Clear All Data", "Reset the app", false, null),
 
             SettingsSection("About"),
-            SettingsItem("ℹ️ About This App", "Learn about WorkoutTrackerPro", true, null),
-            SettingsItem("📧 Contact", "Share suggestions", false, null)
+            SettingsItem("ℹ️ About This App", "Learn about LiftLogger", true, null),
+            SettingsItem("📧 Contact", "liftloggerapp@gmail.com", true, null)
         )
 
         recyclerView.adapter = SettingsAdapter(settings) { item ->
             when {
                 item.title == "ℹ️ About This App" -> showAboutDialog()
+                item.title == "📧 Contact" -> openEmailApp()
                 item.isEnabled && item.targetActivity != null -> startActivity(Intent(this, item.targetActivity))
                 !item.isEnabled -> Toast.makeText(this, "Coming Soon! 🔜", Toast.LENGTH_SHORT).show()
             }
@@ -85,10 +86,24 @@ Open to feedback and suggestions for improvements if I make an updated version.
         """.trimIndent()
 
         AlertDialog.Builder(this)
-            .setTitle("About WorkoutTrackerPro")
+            .setTitle("About LiftLogger")
             .setMessage(aboutText)
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
+    }
+
+    private fun openEmailApp() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "message/rfc822"
+            putExtra(Intent.EXTRA_EMAIL, arrayOf("liftloggerapp@gmail.com"))
+            putExtra(Intent.EXTRA_SUBJECT, "LiftLogger Feedback")
+        }
+
+        try {
+            startActivity(Intent.createChooser(intent, "Send email via..."))
+        } catch (e: Exception) {
+            Toast.makeText(this, "No email app found", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // Data classes for settings items
