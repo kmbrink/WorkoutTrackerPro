@@ -18,6 +18,7 @@ import android.content.Intent
 import android.widget.Toast
 import java.text.SimpleDateFormat
 import android.graphics.Color
+import androidx.appcompat.app.AlertDialog
 import androidx.cardview.widget.CardView
 
 class AnalyticsActivity : AppCompatActivity() {
@@ -115,6 +116,12 @@ class AnalyticsActivity : AppCompatActivity() {
                 statsTitle.text = "📂 Sets Per Category"
                 loadBodyPartStats()
             }
+        }
+
+        // Setup volume info icon
+        val volumeInfoIcon = findViewById<TextView>(R.id.volumeInfoIcon)
+        volumeInfoIcon.setOnClickListener {
+            showVolumeExplanation()
         }
 
         loadBodyPartStats()
@@ -774,4 +781,13 @@ class AnalyticsActivity : AppCompatActivity() {
         val reps: Int,
         val bodyParts: String
     )
+
+    private fun showVolumeExplanation() {
+        AlertDialog.Builder(this)
+            .setTitle("Volume Calculation")
+            .setMessage("Counts weight × reps for all working sets, including the main set of drop set and myorep exercises—but not the follow-up drops or myorep clusters.\n\n" +
+                    "💪 Fun to track, but not a perfect training metric!")
+            .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
 }

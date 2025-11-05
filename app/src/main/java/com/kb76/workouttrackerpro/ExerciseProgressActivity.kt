@@ -31,15 +31,18 @@ class ExerciseProgressActivity : AppCompatActivity() {
     private lateinit var timePeriodSpinner: Spinner
     private lateinit var statsContainer: View
     private lateinit var maxOneRmValueText: TextView
+    private lateinit var oneRmInfoIcon: TextView
     private lateinit var prValueText: TextView
     private lateinit var trendValueText: TextView
     private lateinit var trendInfoIcon: TextView
+    private lateinit var chartInfoIcon: TextView
     private lateinit var frequencyValueText: TextView
 
     private lateinit var db: WorkoutDatabase
     private var allExercises = listOf<String>()
     private var currentExercise: String = ""
-    private var currentRepFilter: Int = 1
+    private var currentRepFilterMin: Int = 1
+    private var currentRepFilterMax: Int? = null // null means no max (e.g., "1+ Reps")
     private var currentDaysPeriod: Int = -1 // -1 = all time
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,14 +63,22 @@ class ExerciseProgressActivity : AppCompatActivity() {
         timePeriodSpinner = findViewById(R.id.timePeriodSpinner)
         statsContainer = findViewById(R.id.statsContainer)
         maxOneRmValueText = findViewById(R.id.maxOneRmValueText)
+        oneRmInfoIcon = findViewById(R.id.oneRmInfoIcon)
         prValueText = findViewById(R.id.prValueText)
         trendValueText = findViewById(R.id.trendValueText)
         trendInfoIcon = findViewById(R.id.trendInfoIcon)
+        chartInfoIcon = findViewById(R.id.chartInfoIcon)
         frequencyValueText = findViewById(R.id.frequencyValueText)
 
-        // Setup trend info icon click listener
+        // Setup info icon click listeners
+        oneRmInfoIcon.setOnClickListener {
+            show1RMExplanation()
+        }
         trendInfoIcon.setOnClickListener {
             showTrendExplanation()
+        }
+        chartInfoIcon.setOnClickListener {
+            showChartDataExplanation()
         }
 
         // Setup chart
@@ -126,10 +137,10 @@ class ExerciseProgressActivity : AppCompatActivity() {
             legend.apply {
                 isEnabled = true
                 textColor = Color.GRAY
-                textSize = 10f
+                textSize = 12f  // Increased from 10f
                 form = com.github.mikephil.charting.components.Legend.LegendForm.LINE
-                formSize = 12f
-                xEntrySpace = 10f
+                formSize = 16f  // Increased from 12f
+                xEntrySpace = 12f  // Slightly more space
             }
         }
     }
@@ -174,7 +185,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
         }
 
         // Rep filter spinner
-        val repFilters = listOf("1+ Reps", "3+ Reps", "5+ Reps", "8+ Reps", "10+ Reps")
+        val repFilters = listOf("1+ Reps", "3+ Reps", "5+ Reps", "8+ Reps", "10+ Reps", "3-5 Reps", "5-8 Reps", "8-10 Reps")
         val repAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, repFilters)
         repAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         repFilterSpinner.adapter = repAdapter
@@ -193,13 +204,16 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
         repFilterSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                currentRepFilter = when(position) {
-                    0 -> 1
-                    1 -> 3
-                    2 -> 5
-                    3 -> 8
-                    4 -> 10
-                    else -> 1
+                when(position) {
+                    0 -> { currentRepFilterMin = 1; currentRepFilterMax = null }  // 1+ Reps
+                    1 -> { currentRepFilterMin = 3; currentRepFilterMax = null }  // 3+ Reps
+                    2 -> { currentRepFilterMin = 5; currentRepFilterMax = null }  // 5+ Reps
+                    3 -> { currentRepFilterMin = 8; currentRepFilterMax = null }  // 8+ Reps
+                    4 -> { currentRepFilterMin = 10; currentRepFilterMax = null } // 10+ Reps
+                    5 -> { currentRepFilterMin = 3; currentRepFilterMax = 5 }     // 3-5 Reps (strength)
+                    6 -> { currentRepFilterMin = 5; currentRepFilterMax = 8 }     // 5-8 Reps (general)
+                    7 -> { currentRepFilterMin = 8; currentRepFilterMax = 10 }    // 8-10 Reps (hypertrophy)
+                    else -> { currentRepFilterMin = 1; currentRepFilterMax = null }
                 }
                 updateChart()
             }
@@ -245,7 +259,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val dataPoints = withContext(Dispatchers.IO) {
-                loadExerciseData(currentExercise, currentRepFilter, currentDaysPeriod)
+                loadExerciseData(currentExercise, currentRepFilterMin, currentRepFilterMax, currentDaysPeriod)
             }
 
             if (dataPoints.isEmpty()) {
@@ -338,7 +352,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun loadExerciseData(exerciseName: String, minReps: Int, daysPeriod: Int): List<DataPoint> {
+    private suspend fun loadExerciseData(exerciseName: String, minReps: Int, maxReps: Int?, daysPeriod: Int): List<DataPoint> {
         return withContext(Dispatchers.IO) {
             val endDate = System.currentTimeMillis()
             val startDate = if (daysPeriod > 0) {
@@ -359,7 +373,15 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
                 val sets = db.workoutDao().getSetsForExercise(matchingExercise.id)
                 val bestSet = sets
-                    .filter { it.reps >= minReps }
+                    .filter { set ->
+                        if (maxReps != null) {
+                            // Rep range filter: e.g., 1-5 reps
+                            set.reps >= minReps && set.reps <= maxReps
+                        } else {
+                            // Min reps filter: e.g., 3+ reps
+                            set.reps >= minReps
+                        }
+                    }
                     .maxByOrNull { it.weight }
 
                 if (bestSet != null) {
@@ -456,11 +478,30 @@ class ExerciseProgressActivity : AppCompatActivity() {
         frequencyValueText.text = frequency
     }
 
+    private fun show1RMExplanation() {
+        AlertDialog.Builder(this)
+            .setTitle("About 1RM Projection")
+            .setMessage("Estimated using the Epley formula: 1RM = weight × (1 + reps ÷ 30)\n\n" +
+                    "⚠️ This is just an estimate and can vary significantly based on rep count.\n\n" +
+                    "💡 Tip: Pick a consistent rep range (like 3-5 or 8-10 reps) and track progress within that range for more meaningful comparisons.")
+            .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
     private fun showTrendExplanation() {
         AlertDialog.Builder(this)
             .setTitle("How Trend is Calculated")
             .setMessage("Compares average weight from the first half of your workouts to the second half.\n\n" +
                     "Shows if you're progressing (↑ green) or regressing (↓ red) over the selected time period.")
+            .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
+    private fun showChartDataExplanation() {
+        AlertDialog.Builder(this)
+            .setTitle("Chart Data")
+            .setMessage("Each point on the chart shows your best set from that workout.\n\n" +
+                    "For workouts with multiple sets, the set with the highest estimated 1RM is plotted.")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
     }

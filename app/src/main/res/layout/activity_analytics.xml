@@ -224,12 +224,28 @@
                             android:textSize="24sp"
                             android:textStyle="bold"
                             android:textColor="#2196F3" />
-                        <TextView
+                        <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="lbs Volume"
-                            android:textSize="12sp"
-                            android:textColor="#666666" />
+                            android:orientation="horizontal"
+                            android:gravity="center">
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="lbs Volume"
+                                android:textSize="12sp"
+                                android:textColor="#666666" />
+                            <TextView
+                                android:id="@+id/volumeInfoIcon"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text=" ⓘ"
+                                android:textSize="12sp"
+                                android:textColor="#2196F3"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:padding="4dp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 
