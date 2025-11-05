@@ -13,6 +13,11 @@ import android.content.Intent
 import com.google.android.material.appbar.MaterialToolbar
 import android.view.Menu
 import android.view.MenuItem
+import androidx.appcompat.app.AlertDialog
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
@@ -68,17 +73,142 @@ class MainActivity : AppCompatActivity() {
         // New Workout button
         val fabAdd = findViewById<ExtendedFloatingActionButton>(R.id.fabAdd)
         fabAdd.setOnClickListener {
-            lifecycleScope.launch(Dispatchers.IO) {
-                val workoutId = db.workoutDao().insertWorkout(
-                    Workout(date = System.currentTimeMillis(), notes = "")
-                )
-                withContext(Dispatchers.Main) {
-                    val intent = Intent(this@MainActivity, WorkoutDetailActivity::class.java)
-                    intent.putExtra("WORKOUT_ID", workoutId)
-                    intent.putExtra("WORKOUT_DATE", System.currentTimeMillis())
-                    intent.putExtra("IS_NEW_WORKOUT", true)
-                    startActivity(intent)
+            showNewWorkoutDialog()
+        }
+    }
+
+    private fun showNewWorkoutDialog() {
+        lifecycleScope.launch {
+            val lastWorkout = withContext(Dispatchers.IO) {
+                db.workoutDao().getLastWorkoutSummary()
+            }
+
+            // Build dialog
+            val dialogView = layoutInflater.inflate(R.layout.dialog_new_workout, null)
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle("Start New Workout")
+                .setView(dialogView)
+                .create()
+
+            // Find views
+            val copyLastOption = dialogView.findViewById<LinearLayout>(R.id.optionCopyLast)
+            val copyLastTitle = dialogView.findViewById<TextView>(R.id.copyLastTitle)
+            val copyLastSubtitle = dialogView.findViewById<TextView>(R.id.copyLastSubtitle)
+            val pickPastOption = dialogView.findViewById<LinearLayout>(R.id.optionPickPast)
+            val startBlankOption = dialogView.findViewById<LinearLayout>(R.id.optionStartBlank)
+
+            // Setup Copy Last option
+            if (lastWorkout != null && lastWorkout.exerciseCount > 0) {
+                val exercises = withContext(Dispatchers.IO) {
+                    db.workoutDao().getExerciseNamesFromWorkout(lastWorkout.id)
                 }
+                val dateFormat = SimpleDateFormat("MMM d", Locale.getDefault())
+                val exerciseList = exercises.take(3).joinToString(", ")
+                val moreText = if (exercises.size > 3) " + ${exercises.size - 3} more" else ""
+
+                copyLastSubtitle.text = "$exerciseList$moreText (${dateFormat.format(Date(lastWorkout.date))})"
+                copyLastOption.setOnClickListener {
+                    dialog.dismiss()
+                    createWorkoutFromTemplate(lastWorkout.id)
+                }
+            } else {
+                // Gray out - no history
+                copyLastOption.isEnabled = false
+                copyLastOption.alpha = 0.4f
+                copyLastSubtitle.text = "No workout history yet"
+            }
+
+            // Setup Pick Past option
+            if (lastWorkout != null) {
+                pickPastOption.setOnClickListener {
+                    dialog.dismiss()
+                    showWorkoutHistoryDialog()
+                }
+            } else {
+                // Gray out - no history
+                pickPastOption.isEnabled = false
+                pickPastOption.alpha = 0.4f
+            }
+
+            // Setup Start Blank option (always enabled)
+            startBlankOption.setOnClickListener {
+                dialog.dismiss()
+                createBlankWorkout()
+            }
+
+            dialog.show()
+        }
+    }
+
+    private fun showWorkoutHistoryDialog() {
+        lifecycleScope.launch {
+            val workoutHistory = withContext(Dispatchers.IO) {
+                db.workoutDao().getWorkoutHistoryForSelection()
+            }
+
+            val items = workoutHistory.map { workout ->
+                val dateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+                val date = dateFormat.format(Date(workout.date))
+                val exercises = workout.exerciseNames ?: "Empty workout"
+                "$date - $exercises"
+            }.toTypedArray()
+
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Pick a Past Workout")
+                .setItems(items) { _, which ->
+                    createWorkoutFromTemplate(workoutHistory[which].id)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun createWorkoutFromTemplate(templateWorkoutId: Long) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Create new workout
+            val workoutId = db.workoutDao().insertWorkout(
+                Workout(date = System.currentTimeMillis(), notes = "")
+            )
+
+            // Copy exercise names (but not sets) from template
+            val exerciseNames = db.workoutDao().getExerciseNamesFromWorkout(templateWorkoutId)
+
+            // Get body parts for each exercise from the template
+            val templateExercises = db.workoutDao().getExercisesForWorkout(templateWorkoutId)
+            val bodyPartsMap = templateExercises.associate { it.exerciseName to it.bodyParts }
+
+            // Insert exercises into new workout
+            exerciseNames.forEachIndexed { index, exerciseName ->
+                db.workoutDao().insertExercise(
+                    Exercise(
+                        workoutId = workoutId,
+                        exerciseName = exerciseName,
+                        bodyParts = bodyPartsMap[exerciseName] ?: ""
+                    )
+                )
+            }
+
+            withContext(Dispatchers.Main) {
+                val intent = Intent(this@MainActivity, WorkoutDetailActivity::class.java)
+                intent.putExtra("WORKOUT_ID", workoutId)
+                intent.putExtra("WORKOUT_DATE", System.currentTimeMillis())
+                intent.putExtra("IS_NEW_WORKOUT", true)
+                startActivity(intent)
+            }
+        }
+    }
+
+    private fun createBlankWorkout() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val workoutId = db.workoutDao().insertWorkout(
+                Workout(date = System.currentTimeMillis(), notes = "")
+            )
+            withContext(Dispatchers.Main) {
+                val intent = Intent(this@MainActivity, WorkoutDetailActivity::class.java)
+                intent.putExtra("WORKOUT_ID", workoutId)
+                intent.putExtra("WORKOUT_DATE", System.currentTimeMillis())
+                intent.putExtra("IS_NEW_WORKOUT", true)
+                startActivity(intent)
             }
         }
     }

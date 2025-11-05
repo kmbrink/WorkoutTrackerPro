@@ -382,4 +382,53 @@ interface WorkoutDao {
         val date: Long,
         val estimated1RM: Int
     )
+
+    // ========== NEW WORKOUT STARTER QUERIES ==========
+
+    // Get the most recent workout with its date and exercise count
+    @Query("""
+        SELECT w.id, w.date, w.notes, COUNT(e.id) as exerciseCount
+        FROM workouts w
+        LEFT JOIN exercises e ON w.id = e.workoutId
+        GROUP BY w.id
+        ORDER BY w.date DESC
+        LIMIT 1
+    """)
+    suspend fun getLastWorkoutSummary(): LastWorkoutSummary?
+
+    // Get exercise names from a specific workout (for copying template)
+    @Query("""
+        SELECT DISTINCT exerciseName
+        FROM exercises
+        WHERE workoutId = :workoutId
+        ORDER BY id
+    """)
+    suspend fun getExerciseNamesFromWorkout(workoutId: Long): List<String>
+
+    // Get past workouts with exercise summaries for selection dialog
+    @Query("""
+        SELECT w.id, w.date, 
+               GROUP_CONCAT(e.exerciseName, ', ') as exerciseNames,
+               COUNT(e.id) as exerciseCount
+        FROM workouts w
+        LEFT JOIN exercises e ON w.id = e.workoutId
+        GROUP BY w.id
+        ORDER BY w.date DESC
+        LIMIT 20
+    """)
+    suspend fun getWorkoutHistoryForSelection(): List<WorkoutHistorySummary>
+
+    data class LastWorkoutSummary(
+        val id: Long,
+        val date: Long,
+        val notes: String,
+        val exerciseCount: Int
+    )
+
+    data class WorkoutHistorySummary(
+        val id: Long,
+        val date: Long,
+        val exerciseNames: String?,
+        val exerciseCount: Int
+    )
 }
