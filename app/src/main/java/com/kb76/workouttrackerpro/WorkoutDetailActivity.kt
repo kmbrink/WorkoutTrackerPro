@@ -246,11 +246,19 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
     private fun showAddSetDialog(exerciseId: Long) {
         lifecycleScope.launch {
-            // Get the last set to pre-fill values
+            // Get the exercise details and last set
+            val exercise: Exercise? = withContext(Dispatchers.IO) {
+                db.workoutDao().getExerciseById(exerciseId)
+            }
+
             val lastSet = withContext(Dispatchers.IO) {
                 val sets = db.workoutDao().getSetsForExercise(exerciseId)
                 sets.lastOrNull()
             }
+
+            // Check if this is a time-based exercise
+            val timeBasedExercises = listOf("Plank", "Cardio Session")
+            val isTimeBased = exercise?.exerciseName in timeBasedExercises
 
             val dialogView = LinearLayout(this@WorkoutDetailActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -311,6 +319,18 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
             dialogView.addView(mainRepsInput)
             dialogView.addView(mainWeightInput)
+
+            // Add hint for time-based exercises
+            if (isTimeBased) {
+                val timeHint = TextView(this@WorkoutDetailActivity).apply {
+                    text = "💡 Tip: Track time in comment (e.g., \"2:30\") or in reps (e.g., \"150\" secs or \"2.5\" mins)"
+                    textSize = 13f
+                    setTextColor(0xFF2196F3.toInt())
+                    setPadding(0, 12, 0, 0)
+                    setTypeface(null, android.graphics.Typeface.ITALIC)
+                }
+                dialogView.addView(timeHint)
+            }
 
             // Container for dynamic myoreps fields
             val myorepsContainer = LinearLayout(this@WorkoutDetailActivity).apply {
@@ -853,6 +873,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     val bodyParts = db.workoutDao().getMostRecentBodyPartsForExerciseName(exerciseName)
                     bodyParts?.split(",")?.map { it.trim() } ?: emptyList()
                 }
+
+                // Filter to only include active body parts
+                val activeBodyParts = db.workoutDao().getActiveBodyPartNames()
+                bodyPartsList = bodyPartsList.filter { activeBodyParts.contains(it) }
 
                 pr = db.workoutDao().getPersonalRecord(exerciseName) ?: 0f
             }

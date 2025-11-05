@@ -23,6 +23,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM exercises WHERE workoutId = :workoutId")
     suspend fun getExercisesForWorkout(workoutId: Long): List<Exercise>
 
+    @Query("SELECT * FROM exercises WHERE id = :exerciseId")
+    suspend fun getExerciseById(exerciseId: Long): Exercise?
+
     @Query("SELECT * FROM exercise_sets WHERE exerciseId = :exerciseId ORDER BY setNumber")
     suspend fun getSetsForExercise(exerciseId: Long): List<ExerciseSet>
 

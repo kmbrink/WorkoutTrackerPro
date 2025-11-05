@@ -74,6 +74,10 @@ class ManageExercisesActivity : AppCompatActivity() {
                 db.workoutDao().getAllExerciseNamesSync()
             }
 
+            val activeBodyParts = withContext(Dispatchers.IO) {
+                db.workoutDao().getActiveBodyPartNames()
+            }
+
             // Group exercises with category headers
             val displayItems = mutableListOf<ManageExerciseItem>()
             var lastCategory = ""
@@ -86,7 +90,7 @@ class ManageExercisesActivity : AppCompatActivity() {
                 displayItems.add(ManageExerciseItem.Exercise(exercise))
             }
 
-            adapter.updateExercises(displayItems)
+            adapter.updateExercises(displayItems, activeBodyParts)
         }
     }
 
@@ -387,13 +391,15 @@ class ManageExercisesActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private var items = listOf<ManageExerciseItem>()
+        private var activeBodyParts = listOf<String>()
 
         // View type constants
         private val VIEW_TYPE_HEADER = 0
         private val VIEW_TYPE_EXERCISE = 1
 
-        fun updateExercises(newItems: List<ManageExerciseItem>) {
+        fun updateExercises(newItems: List<ManageExerciseItem>, activeBodyPartsList: List<String>) {
             items = newItems
+            activeBodyParts = activeBodyPartsList
             notifyDataSetChanged()
         }
 
@@ -443,9 +449,14 @@ class ManageExercisesActivity : AppCompatActivity() {
             fun bind(exercise: ExerciseName) {
                 nameText.text = exercise.fullName
 
-                // Show default body parts
-                categoryText.text = if (exercise.defaultBodyParts.isNotEmpty()) {
-                    exercise.defaultBodyParts.replace(",", ", ")
+                // Show default body parts - filter to only active ones
+                val bodyPartsList = exercise.defaultBodyParts
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && activeBodyParts.contains(it) }
+
+                categoryText.text = if (bodyPartsList.isNotEmpty()) {
+                    bodyPartsList.joinToString(", ")
                 } else {
                     "No body parts assigned"
                 }

@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -30,25 +31,21 @@ class SettingsActivity : AppCompatActivity() {
             SettingsItem("💪 Manage Body Parts", "Customize body parts tracking", true, ManageBodyPartsActivity::class.java),
 
             // PLACEHOLDER FEATURES - Coming Soon
-            SettingsSection("Display"),
-            SettingsItem("🎨 Theme", "Light, Dark, or System", false, null),
-            SettingsItem("📏 Units", "Pounds or Kilograms", false, null),
-
             SettingsSection("Data"),
             SettingsItem("📤 Export Data", "Backup your workouts", false, null),
             SettingsItem("📥 Import Data", "Restore from backup", false, null),
             SettingsItem("🗑️ Clear All Data", "Reset the app", false, null),
 
             SettingsSection("About"),
-            SettingsItem("ℹ️ App Version", "1.0.0", false, null),
-            SettingsItem("📧 Contact Support", "Get help", false, null)
+            SettingsItem("ℹ️ About This App", "Learn about WorkoutTrackerPro", true, null),
+            SettingsItem("📧 Contact", "Share suggestions", false, null)
         )
 
         recyclerView.adapter = SettingsAdapter(settings) { item ->
-            if (item.isEnabled && item.targetActivity != null) {
-                startActivity(Intent(this, item.targetActivity))
-            } else if (!item.isEnabled) {
-                Toast.makeText(this, "Coming Soon! 🔜", Toast.LENGTH_SHORT).show()
+            when {
+                item.title == "ℹ️ About This App" -> showAboutDialog()
+                item.isEnabled && item.targetActivity != null -> startActivity(Intent(this, item.targetActivity))
+                !item.isEnabled -> Toast.makeText(this, "Coming Soon! 🔜", Toast.LENGTH_SHORT).show()
             }
         }
         recyclerView.layoutManager = LinearLayoutManager(this)
@@ -57,6 +54,41 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean {
         onBackPressed()
         return true
+    }
+
+    private fun showAboutDialog() {
+        val aboutText = """
+🏋️ What This App Is
+
+A minimalist workout tracker focused on fast logging and basic analytics. Built for lifters who want to track their progress without the bloat.
+
+💪 What We Do:
+
+• Simple, fast entry - Get in, log your sets, get out
+• Smart analytics - Track volume, PRs, and trends that matter
+• Easily edit exercises - Add or modify exercises and body parts lists in settings
+• Customize workouts - Modify individual lift details (e.g., body parts tracked) within a workout
+• Your data stays yours - Local database, no cloud sync required
+
+⏱️ What We Don't Do (On Purpose)
+
+• No built-in timers - Use your phone's timer/watch. One less thing draining your battery
+• No social features - This is about YOUR progress, not likes and followers
+• No workout templates - You know your routine. Log what you actually did
+• No coaching - We're not here to tell you how to lift
+
+💬 About
+
+I built this to track my home gym workouts. The default exercise list is intentionally limited to my most common lifts, but I've tried to make it easy for you to tailor exercises and muscle groups to whatever level of detail works for you. I hope you like it.
+
+Open to feedback and suggestions for improvements if I make an updated version.
+        """.trimIndent()
+
+        AlertDialog.Builder(this)
+            .setTitle("About WorkoutTrackerPro")
+            .setMessage(aboutText)
+            .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
+            .show()
     }
 
     // Data classes for settings items
