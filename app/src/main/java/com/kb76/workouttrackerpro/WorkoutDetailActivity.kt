@@ -130,8 +130,19 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
     private fun showAddExerciseDialog() {
         lifecycleScope.launch {
+            // Get exercises already in this workout
+            val exercisesInWorkout = withContext(Dispatchers.IO) {
+                db.workoutDao().getExercisesForWorkout(workoutId).map { it.exerciseName }
+            }
+
+            // Get all available exercises
             val exercisesWithCategories = withContext(Dispatchers.IO) {
                 db.workoutDao().getUniqueExerciseNamesWithCategories()
+            }
+
+            // Filter out exercises already in workout
+            val availableExercises = exercisesWithCategories.filter {
+                !exercisesInWorkout.contains(it.fullName)
             }
 
             // Build list with headers
@@ -139,7 +150,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
             val exerciseNames = mutableListOf<String>()  // Actual exercise names (no headers)
 
             var lastCategory = ""
-            exercisesWithCategories.forEach { item ->
+            availableExercises.forEach { item ->
                 if (item.category != lastCategory) {
                     // Add category header
                     displayItems.add("--- ${item.category.uppercase()} ---")

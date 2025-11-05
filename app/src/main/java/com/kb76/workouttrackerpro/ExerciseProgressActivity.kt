@@ -8,6 +8,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.github.mikephil.charting.charts.LineChart
@@ -29,8 +30,10 @@ class ExerciseProgressActivity : AppCompatActivity() {
     private lateinit var repFilterSpinner: Spinner
     private lateinit var timePeriodSpinner: Spinner
     private lateinit var statsContainer: View
+    private lateinit var maxOneRmValueText: TextView
     private lateinit var prValueText: TextView
     private lateinit var trendValueText: TextView
+    private lateinit var trendInfoIcon: TextView
     private lateinit var frequencyValueText: TextView
 
     private lateinit var db: WorkoutDatabase
@@ -56,9 +59,16 @@ class ExerciseProgressActivity : AppCompatActivity() {
         repFilterSpinner = findViewById(R.id.repFilterSpinner)
         timePeriodSpinner = findViewById(R.id.timePeriodSpinner)
         statsContainer = findViewById(R.id.statsContainer)
+        maxOneRmValueText = findViewById(R.id.maxOneRmValueText)
         prValueText = findViewById(R.id.prValueText)
         trendValueText = findViewById(R.id.trendValueText)
+        trendInfoIcon = findViewById(R.id.trendInfoIcon)
         frequencyValueText = findViewById(R.id.frequencyValueText)
+
+        // Setup trend info icon click listener
+        trendInfoIcon.setOnClickListener {
+            showTrendExplanation()
+        }
 
         // Setup chart
         setupChart()
@@ -113,7 +123,14 @@ class ExerciseProgressActivity : AppCompatActivity() {
             axisRight.isEnabled = false
 
             // Legend
-            legend.isEnabled = false
+            legend.apply {
+                isEnabled = true
+                textColor = Color.GRAY
+                textSize = 10f
+                form = com.github.mikephil.charting.components.Legend.LegendForm.LINE
+                formSize = 12f
+                xEntrySpace = 10f
+            }
         }
     }
     private fun loadExercises() {
@@ -255,9 +272,26 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 color = Color.parseColor("#2196F3") // Blue
                 setCircleColor(Color.parseColor("#2196F3"))
                 lineWidth = 2f
-                circleRadius = 4f
-                setDrawValues(false)
+                circleRadius = 5f
+                setDrawValues(true) // Enable value labels
+                valueTextSize = 10f
+                valueTextColor = Color.parseColor("#2196F3")
                 mode = LineDataSet.Mode.LINEAR
+
+                // Custom formatter to show reps instead of weight
+                valueFormatter = object : ValueFormatter() {
+                    override fun getFormattedValue(value: Float): String {
+                        // Find the matching data point by index
+                        val entry = actualWeightEntries.find { it.y == value }
+                        if (entry != null) {
+                            val index = entry.x.toInt()
+                            if (index >= 0 && index < dataPoints.size) {
+                                return "${dataPoints[index].reps}"
+                            }
+                        }
+                        return ""
+                    }
+                }
             }
 
             val estimated1RMDataSet = LineDataSet(estimated1RMEntries, "Estimated 1RM").apply {
@@ -270,7 +304,18 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 enableDashedLine(10f, 5f, 0f)
             }
 
-            val lineData = LineData(actualDataSet, estimated1RMDataSet)
+            // Calculate linear trend line for 1RM
+            val trendLineEntries = calculateLinearTrendLine(estimated1RMEntries)
+            val trendLineDataSet = LineDataSet(trendLineEntries, "1RM Trend").apply {
+                color = Color.parseColor("#4CAF50") // Green
+                lineWidth = 1.5f  // Thinner line
+                setDrawCircles(false)
+                setDrawValues(false)
+                mode = LineDataSet.Mode.LINEAR
+                enableDashedLine(10f, 5f, 0f)  // Make it dashed
+            }
+
+            val lineData = LineData(actualDataSet, estimated1RMDataSet, trendLineDataSet)
             chart.data = lineData
 
             // Format X-axis with dates
@@ -332,12 +377,54 @@ class ExerciseProgressActivity : AppCompatActivity() {
         return weight * (1 + reps / 30f)
     }
 
+    private fun calculateLinearTrendLine(entries: List<Entry>): List<Entry> {
+        if (entries.size < 2) return emptyList()
+
+        // Calculate linear regression: y = mx + b
+        val n = entries.size
+        var sumX = 0f
+        var sumY = 0f
+        var sumXY = 0f
+        var sumX2 = 0f
+
+        entries.forEach { entry ->
+            sumX += entry.x
+            sumY += entry.y
+            sumXY += entry.x * entry.y
+            sumX2 += entry.x * entry.x
+        }
+
+        // Calculate slope (m) and intercept (b)
+        val slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX)
+        val intercept = (sumY - slope * sumX) / n
+
+        // Create trend line entries (start and end points)
+        val firstX = entries.first().x
+        val lastX = entries.last().x
+        val firstY = slope * firstX + intercept
+        val lastY = slope * lastX + intercept
+
+        return listOf(
+            Entry(firstX, firstY),
+            Entry(lastX, lastY)
+        )
+    }
+
     private fun updateStats(dataPoints: List<DataPoint>) {
         if (dataPoints.isEmpty()) return
 
-        // PR (Personal Record) - highest weight
-        val pr = dataPoints.maxByOrNull { it.weight }?.weight ?: 0f
-        prValueText.text = String.format("%.1f lbs", pr)
+        // Max 1RM - highest estimated 1RM
+        val max1RM = dataPoints.maxByOrNull { calculate1RM(it.weight, it.reps) }
+            ?.let { calculate1RM(it.weight, it.reps) } ?: 0f
+        maxOneRmValueText.text = String.format("%.1f lbs", max1RM)
+
+        // PR (Personal Record) - highest weight with reps
+        val prPoint = dataPoints.maxByOrNull { it.weight }
+        if (prPoint != null) {
+            prValueText.text = String.format("%d @ %.1f lbs", prPoint.reps, prPoint.weight)
+        } else {
+            prValueText.text = "-"
+        }
 
         // Trend - compare recent average to older average
         val trend = if (dataPoints.size >= 4) {
@@ -367,6 +454,15 @@ class ExerciseProgressActivity : AppCompatActivity() {
             "N/A"
         }
         frequencyValueText.text = frequency
+    }
+
+    private fun showTrendExplanation() {
+        AlertDialog.Builder(this)
+            .setTitle("How Trend is Calculated")
+            .setMessage("Compares average weight from the first half of your workouts to the second half.\n\n" +
+                    "Shows if you're progressing (↑ green) or regressing (↓ red) over the selected time period.")
+            .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
+            .show()
     }
 
     data class DataPoint(
