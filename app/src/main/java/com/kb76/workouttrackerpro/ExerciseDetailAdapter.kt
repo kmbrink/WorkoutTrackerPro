@@ -26,6 +26,7 @@ class ExerciseDetailAdapter(
 ) : RecyclerView.Adapter<ExerciseDetailAdapter.ViewHolder>() {
 
     private var exercises = listOf<ExerciseWithSets>()
+    private val collapsedStates = mutableMapOf<Long, Boolean>() // Track collapsed state by exercise ID
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context)
@@ -53,10 +54,28 @@ class ExerciseDetailAdapter(
         private val historyButton: Button = itemView.findViewById(R.id.historyButton)
         private val deleteExerciseButton: Button = itemView.findViewById(R.id.deleteExerciseButton)
         private val commentText: TextView = itemView.findViewById(R.id.commentText)
+        private val minimizeButton: Button = itemView.findViewById(R.id.minimizeButton)
+        private val buttonsContainer: LinearLayout = itemView.findViewById(R.id.buttonsContainer)
 
         fun bind(exerciseWithSets: ExerciseWithSets) {
             val exercise = exerciseWithSets.exercise
             exerciseNameText.text = exercise.exerciseName
+
+            // Handle minimize button
+            val isCollapsed = collapsedStates[exercise.id] ?: false
+            if (isCollapsed) {
+                minimizeButton.text = "+"
+                buttonsContainer.visibility = View.GONE
+            } else {
+                minimizeButton.text = "−"
+                buttonsContainer.visibility = View.VISIBLE
+            }
+
+            minimizeButton.setOnClickListener {
+                val newState = !isCollapsed
+                collapsedStates[exercise.id] = newState
+                notifyItemChanged(adapterPosition)
+            }
 
             // Show body parts with edit option
             if (exercise.bodyParts.isNotEmpty()) {
@@ -88,54 +107,87 @@ class ExerciseDetailAdapter(
 
             // Display sets with badges and comments
             setsContainer.removeAllViews()
-            exerciseWithSets.sets.forEach { set ->
-                val setView = LayoutInflater.from(itemView.context)
-                    .inflate(R.layout.item_set_display, setsContainer, false)
 
-                // Set type badge
-                val setTypeBadge = setView.findViewById<TextView>(R.id.setTypeBadge)
-                updateSetTypeBadge(setTypeBadge, set.setType)
-
-                // Set info
-                val setInfoText = setView.findViewById<TextView>(R.id.setInfoText)
-                setInfoText.text = formatSetInfo(set)
-
-                // Set comment
-                val setCommentText = setView.findViewById<TextView>(R.id.setCommentText)
-                val addNoteText = setView.findViewById<TextView>(R.id.addNoteText)
-
-                if (set.comment.isNotEmpty()) {
-                    setCommentText.text = set.comment
-                    setCommentText.visibility = View.VISIBLE
-                    addNoteText.visibility = View.GONE
-                } else {
-                    setCommentText.visibility = View.GONE
-                    addNoteText.visibility = if (isEditable) View.VISIBLE else View.GONE
+            if (isCollapsed) {
+                // Show condensed summary when collapsed
+                val condensedSummary = createCondensedSummary(exerciseWithSets.sets)
+                val summaryText = TextView(itemView.context).apply {
+                    text = condensedSummary
+                    textSize = 14f
+                    setTextColor(0xFF666666.toInt())
+                    setPadding(8, 8, 8, 8)
+                    setTypeface(null, android.graphics.Typeface.ITALIC)
                 }
+                setsContainer.addView(summaryText)
+            } else {
+                // Show full sets when expanded
+                exerciseWithSets.sets.forEachIndexed { index, set ->
+                    val setView = LayoutInflater.from(itemView.context)
+                        .inflate(R.layout.item_set_display, setsContainer, false)
 
-                // Click listeners for editing (only if editable)
-                if (isEditable) {
-                    // Long press to edit set details (reps/weight)
-                    setInfoText.setOnLongClickListener {
-                        onEditSet(set)
-                        true
+                    // Set type badge
+                    val setTypeBadge = setView.findViewById<TextView>(R.id.setTypeBadge)
+                    updateSetTypeBadge(setTypeBadge, set.setType)
+
+                    // Set info
+                    val setInfoText = setView.findViewById<TextView>(R.id.setInfoText)
+                    setInfoText.text = formatSetInfo(set)
+
+                    // Set comment
+                    val setCommentText = setView.findViewById<TextView>(R.id.setCommentText)
+                    val addNoteText = setView.findViewById<TextView>(R.id.addNoteText)
+
+                    if (set.comment.isNotEmpty()) {
+                        setCommentText.text = set.comment
+                        setCommentText.visibility = View.VISIBLE
+                        addNoteText.visibility = View.GONE
+                    } else {
+                        setCommentText.visibility = View.GONE
+                        addNoteText.visibility = if (isEditable) View.VISIBLE else View.GONE
                     }
 
-                    // Click to add/edit comment
-                    addNoteText.setOnClickListener {
-                        showEditSetCommentDialog(set)
-                    }
-                    setCommentText.setOnClickListener {
-                        showEditSetCommentDialog(set)
+                    // Add "Hold to edit" hint inline with first set (right after set info)
+                    if (index == 0 && isEditable) {
+                        // Find the horizontal layout (first child of setView)
+                        val headerRow = (setView as ViewGroup).getChildAt(0) as LinearLayout
+                        val hintText = TextView(itemView.context).apply {
+                            text = "  💡 Hold to edit"
+                            textSize = 10f
+                            setTextColor(0xFF999999.toInt())
+                            setTypeface(null, android.graphics.Typeface.ITALIC)
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            )
+                        }
+                        // Insert at position 2 (after badge at 0 and setInfoText at 1)
+                        headerRow.addView(hintText, 2)
                     }
 
-                    // Click badge to cycle set type
-                    setTypeBadge.setOnClickListener {
-                        cycleSetType(set)
+                    // Click listeners for editing (only if editable)
+                    if (isEditable) {
+                        // Long press to edit set details (reps/weight)
+                        setInfoText.setOnLongClickListener {
+                            onEditSet(set)
+                            true
+                        }
+
+                        // Click to add/edit comment
+                        addNoteText.setOnClickListener {
+                            showEditSetCommentDialog(set)
+                        }
+                        setCommentText.setOnClickListener {
+                            showEditSetCommentDialog(set)
+                        }
+
+                        // Click badge to cycle set type
+                        setTypeBadge.setOnClickListener {
+                            cycleSetType(set)
+                        }
                     }
+
+                    setsContainer.addView(setView)
                 }
-
-                setsContainer.addView(setView)
             }
 
             // Button visibility and listeners
@@ -157,6 +209,18 @@ class ExerciseDetailAdapter(
                 deleteExerciseButton.visibility = View.GONE
                 commentButton.visibility = View.GONE
                 historyButton.visibility = View.GONE
+            }
+        }
+
+        private fun createCondensedSummary(sets: List<ExerciseSet>): String {
+            return sets.joinToString(", ") { set ->
+                val hasSpecialDetails = when (set.setType) {
+                    "myoreps" -> set.repsDetail.isNotEmpty()
+                    "dropset" -> set.repsDetail.isNotEmpty() && set.weightsDetail.isNotEmpty()
+                    else -> false
+                }
+                val asterisk = if (hasSpecialDetails) "*" else ""
+                "${set.reps}@${set.weight.toInt()}$asterisk"
             }
         }
 

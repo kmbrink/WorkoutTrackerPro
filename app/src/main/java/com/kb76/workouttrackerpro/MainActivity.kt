@@ -2,6 +2,7 @@ package com.kb76.workouttrackerpro
 
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -25,6 +26,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: WorkoutAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Force light mode
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -149,8 +153,40 @@ class MainActivity : AppCompatActivity() {
             val items = workoutHistory.map { workout ->
                 val dateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
                 val date = dateFormat.format(Date(workout.date))
-                val exercises = workout.exerciseNames ?: "Empty workout"
-                "$date - $exercises"
+
+                // Get detailed exercise and sets data for condensed format
+                val exercises = withContext(Dispatchers.IO) {
+                    db.workoutDao().getExercisesForWorkout(workout.id).map { exercise ->
+                        val sets = db.workoutDao().getSetsForExercise(exercise.id)
+                        exercise to sets
+                    }
+                }
+
+                if (exercises.isEmpty()) {
+                    "$date - Empty workout"
+                } else {
+                    // Build condensed format for each exercise
+                    val exerciseSummaries = exercises.take(3).map { (exercise, sets) ->
+                        val condensedSets = sets.joinToString(", ") { set ->
+                            val hasSpecialDetails = when (set.setType) {
+                                "myoreps" -> set.repsDetail.isNotEmpty()
+                                "dropset" -> set.repsDetail.isNotEmpty() && set.weightsDetail.isNotEmpty()
+                                else -> false
+                            }
+                            val asterisk = if (hasSpecialDetails) "*" else ""
+                            "${set.reps}@${set.weight.toInt()}$asterisk"
+                        }
+                        "${exercise.exerciseName}: $condensedSets"
+                    }
+
+                    val summary = if (exercises.size <= 3) {
+                        exerciseSummaries.joinToString("; ")
+                    } else {
+                        "${exerciseSummaries.joinToString("; ")}; +${exercises.size - 3} more"
+                    }
+
+                    "$date\n$summary"
+                }
             }.toTypedArray()
 
             AlertDialog.Builder(this@MainActivity)

@@ -19,22 +19,27 @@
         android:background="?attr/selectableItemBackground"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
+        app:layout_constraintEnd_toStartOf="@+id/summaryButton" />
 
-    <!-- Workout Notes Section -->
+    <!-- Summary Button (text) -->
     <TextView
-        android:id="@+id/workoutNotesLabel"
+        android:id="@+id/summaryButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="📝 WORKOUT NOTES"
-        android:textSize="12sp"
-        android:textColor="#999999"
+        android:padding="16dp"
+        android:text="Summary"
+        android:textSize="14sp"
+        android:textColor="#2196F3"
         android:textStyle="bold"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="8dp"
-        app:layout_constraintTop_toBottomOf="@id/dateText"
-        app:layout_constraintStart_toStartOf="parent" />
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground"
+        android:contentDescription="Summary view"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toBottomOf="@+id/dateText" />
 
+    <!-- Workout Notes Section -->
     <TextView
         android:id="@+id/workoutNotesText"
         android:layout_width="0dp"
@@ -50,7 +55,7 @@
         android:visibility="gone"
         android:clickable="true"
         android:focusable="true"
-        app:layout_constraintTop_toBottomOf="@id/workoutNotesLabel"
+        app:layout_constraintTop_toBottomOf="@id/dateText"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
@@ -62,7 +67,7 @@
         android:layout_marginEnd="16dp"
         android:layout_marginTop="8dp"
         android:padding="12dp"
-        android:text="+ Add workout notes"
+        android:text="+ Workout Notes"
         android:textSize="14sp"
         android:textStyle="italic"
         android:textColor="#999999"
@@ -70,7 +75,7 @@
         android:background="@drawable/add_notes_background"
         android:clickable="true"
         android:focusable="true"
-        app:layout_constraintTop_toBottomOf="@id/workoutNotesLabel"
+        app:layout_constraintTop_toBottomOf="@id/dateText"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 

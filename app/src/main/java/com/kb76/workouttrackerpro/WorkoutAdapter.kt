@@ -40,26 +40,25 @@ class WorkoutAdapter(private val onWorkoutClick: (Workout) -> Unit) :
             val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
             dateText.text = dateFormat.format(Date(workout.date))
 
-            // Build exercise names summary
-            val exerciseNames = workoutWithDetails.exercises.map { it.exercise.exerciseName }
-            val totalSets = workoutWithDetails.exercises.sumOf { it.sets.size }
-            val totalExercises = workoutWithDetails.exercises.size
-
-            val summary = when {
-                exerciseNames.isEmpty() -> "Empty workout"
-                exerciseNames.size <= 2 -> {
-                    // Show all exercise names if 2 or fewer
-                    "${exerciseNames.joinToString(", ")} • $totalSets sets"
+            // Build condensed summary per exercise
+            if (workoutWithDetails.exercises.isEmpty()) {
+                summaryText.text = "Empty workout"
+            } else {
+                val exerciseSummaries = workoutWithDetails.exercises.map { exerciseWithSets ->
+                    val name = exerciseWithSets.exercise.exerciseName
+                    val condensedSets = exerciseWithSets.sets.joinToString(", ") { set ->
+                        val hasSpecialDetails = when (set.setType) {
+                            "myoreps" -> set.repsDetail.isNotEmpty()
+                            "dropset" -> set.repsDetail.isNotEmpty() && set.weightsDetail.isNotEmpty()
+                            else -> false
+                        }
+                        val asterisk = if (hasSpecialDetails) "*" else ""
+                        "${set.reps}@${set.weight.toInt()}$asterisk"
+                    }
+                    "$name: $condensedSets"
                 }
-                else -> {
-                    // Show first 2 exercises and indicate there are more
-                    val firstTwo = exerciseNames.take(2).joinToString(", ")
-                    val remaining = exerciseNames.size - 2
-                    "$firstTwo, +$remaining more • $totalSets sets"
-                }
+                summaryText.text = exerciseSummaries.joinToString("\n")
             }
-
-            summaryText.text = summary
 
             // Display first line of notes if they exist
             if (workout.notes.isNotBlank()) {

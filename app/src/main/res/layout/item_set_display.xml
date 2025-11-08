@@ -33,19 +33,24 @@
         <!-- Set Info Text -->
         <TextView
             android:id="@+id/setInfoText"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:text="Set 1: 10 @ 135 lbs"
             android:textSize="14sp"
             android:textColor="#333333" />
+
+        <!-- Spacer to push "+ Note" to the right -->
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <!-- Add Note Placeholder -->
         <TextView
             android:id="@+id/addNoteText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="+ Add note"
+            android:text="+ Note"
             android:textSize="11sp"
             android:textColor="#999999"
             android:textStyle="italic"
