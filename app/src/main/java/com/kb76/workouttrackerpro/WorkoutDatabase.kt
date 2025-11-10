@@ -11,7 +11,7 @@ import androidx.room.migration.Migration
 
 @Database(
     entities = [Workout::class, Exercise::class, ExerciseSet::class, ExerciseName::class, ExerciseBodyPart::class, BodyPart::class],
-    version = 6,
+    version = 8,  // UPDATED VERSION FOR BODYWEIGHT EXERCISE FLAG
     exportSchema = false
 )
 abstract class WorkoutDatabase : RoomDatabase() {
@@ -88,6 +88,37 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        // NEW MIGRATION FOR BODYWEIGHT
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Add bodyweight column to workouts table
+                database.execSQL(
+                    "ALTER TABLE workouts ADD COLUMN bodyweight REAL"
+                )
+            }
+        }
+
+        // MIGRATION FOR BODYWEIGHT EXERCISE FLAG
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Add isBodyweightExercise column to exercise_names table
+                database.execSQL(
+                    "ALTER TABLE exercise_names ADD COLUMN isBodyweightExercise INTEGER NOT NULL DEFAULT 0"
+                )
+
+                // Mark common bodyweight exercises
+                val bodyweightExercises = listOf(
+                    "Pull Up", "Chin Up", "Dips", "Push-Up"
+                )
+                bodyweightExercises.forEach { exerciseName ->
+                    database.execSQL(
+                        "UPDATE exercise_names SET isBodyweightExercise = 1 WHERE fullName = ?",
+                        arrayOf(exerciseName)
+                    )
+                }
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope): WorkoutDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -95,7 +126,7 @@ abstract class WorkoutDatabase : RoomDatabase() {
                     WorkoutDatabase::class.java,
                     "workout_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .addCallback(WorkoutDatabaseCallback(scope))
                     .build()
 
@@ -135,12 +166,12 @@ abstract class WorkoutDatabase : RoomDatabase() {
                 dao.insertExerciseName(ExerciseName(fullName = "Incline Bench Press", abbreviation = "IBP", defaultBodyParts = "Chest", category = "Chest"))
                 dao.insertExerciseName(ExerciseName(fullName = "DB Bench Press", abbreviation = "DBBP", defaultBodyParts = "Chest", category = "Chest"))
                 dao.insertExerciseName(ExerciseName(fullName = "Incline DB Bench Press", abbreviation = "IDBP", defaultBodyParts = "Chest", category = "Chest"))
-                dao.insertExerciseName(ExerciseName(fullName = "Push-Up", abbreviation = "PU", defaultBodyParts = "Chest, Triceps", category = "Chest"))
-                dao.insertExerciseName(ExerciseName(fullName = "Dips", abbreviation = "DIP", defaultBodyParts = "Chest, Triceps", category = "Chest"))
+                dao.insertExerciseName(ExerciseName(fullName = "Push-Up", abbreviation = "PU", defaultBodyParts = "Chest, Triceps", category = "Chest", isBodyweightExercise = true))
+                dao.insertExerciseName(ExerciseName(fullName = "Dips", abbreviation = "DIP", defaultBodyParts = "Chest, Triceps", category = "Chest", isBodyweightExercise = true))
 
                 // ========== BACK (8 exercises) ==========
-                dao.insertExerciseName(ExerciseName(fullName = "Pull Up", abbreviation = "PU", defaultBodyParts = "Back", category = "Back"))
-                dao.insertExerciseName(ExerciseName(fullName = "Chin Up", abbreviation = "CU", defaultBodyParts = "Back, Biceps", category = "Back"))
+                dao.insertExerciseName(ExerciseName(fullName = "Pull Up", abbreviation = "PU", defaultBodyParts = "Back", category = "Back", isBodyweightExercise = true))
+                dao.insertExerciseName(ExerciseName(fullName = "Chin Up", abbreviation = "CU", defaultBodyParts = "Back, Biceps", category = "Back", isBodyweightExercise = true))
                 dao.insertExerciseName(ExerciseName(fullName = "Barbell Row", abbreviation = "BR", defaultBodyParts = "Back", category = "Back"))
                 dao.insertExerciseName(ExerciseName(fullName = "DB Row", abbreviation = "DBR", defaultBodyParts = "Back, Biceps", category = "Back"))
 

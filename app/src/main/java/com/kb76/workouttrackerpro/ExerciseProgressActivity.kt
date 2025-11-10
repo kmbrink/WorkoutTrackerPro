@@ -6,6 +6,8 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.CheckBox
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -29,6 +31,9 @@ class ExerciseProgressActivity : AppCompatActivity() {
     private lateinit var exerciseSpinner: Spinner
     private lateinit var repFilterSpinner: Spinner
     private lateinit var timePeriodSpinner: Spinner
+    private lateinit var viewWeightButton: TextView
+    private lateinit var viewPercentBWButton: TextView
+    private lateinit var bwLiftCheckbox: CheckBox
     private lateinit var statsContainer: View
     private lateinit var maxOneRmValueText: TextView
     private lateinit var oneRmInfoIcon: TextView
@@ -41,9 +46,11 @@ class ExerciseProgressActivity : AppCompatActivity() {
     private lateinit var db: WorkoutDatabase
     private var allExercises = listOf<String>()
     private var currentExercise: String = ""
+    private var currentExerciseName: ExerciseName? = null
     private var currentRepFilterMin: Int = 1
     private var currentRepFilterMax: Int? = null // null means no max (e.g., "1+ Reps")
     private var currentDaysPeriod: Int = -1 // -1 = all time
+    private var isBodyweightPercentView: Boolean = false // Toggle between 1RM (false) and BW% (true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +68,9 @@ class ExerciseProgressActivity : AppCompatActivity() {
         exerciseSpinner = findViewById(R.id.exerciseSpinner)
         repFilterSpinner = findViewById(R.id.repFilterSpinner)
         timePeriodSpinner = findViewById(R.id.timePeriodSpinner)
+        viewWeightButton = findViewById(R.id.viewWeightButton)
+        viewPercentBWButton = findViewById(R.id.viewPercentBWButton)
+        bwLiftCheckbox = findViewById(R.id.bwLiftCheckbox)
         statsContainer = findViewById(R.id.statsContainer)
         maxOneRmValueText = findViewById(R.id.maxOneRmValueText)
         oneRmInfoIcon = findViewById(R.id.oneRmInfoIcon)
@@ -69,6 +79,29 @@ class ExerciseProgressActivity : AppCompatActivity() {
         trendInfoIcon = findViewById(R.id.trendInfoIcon)
         chartInfoIcon = findViewById(R.id.chartInfoIcon)
         frequencyValueText = findViewById(R.id.frequencyValueText)
+
+        // Setup toggle buttons
+        viewWeightButton.setOnClickListener {
+            if (isBodyweightPercentView) {
+                isBodyweightPercentView = false
+                updateToggleButtonStyles()
+                updateChart()
+            }
+        }
+
+        viewPercentBWButton.setOnClickListener {
+            if (!isBodyweightPercentView) {
+                isBodyweightPercentView = true
+                updateToggleButtonStyles()
+                updateChart()
+            }
+        }
+
+        bwLiftCheckbox.setOnCheckedChangeListener { _, isChecked ->
+            // TODO: Filter to only show BW exercises when checked
+            // For now, just update the chart
+            updateChart()
+        }
 
         // Setup info icon click listeners
         oneRmInfoIcon.setOnClickListener {
@@ -94,6 +127,8 @@ class ExerciseProgressActivity : AppCompatActivity() {
             val position = allExercises.indexOf(exerciseName)
             exerciseSpinner.setSelection(position)
         }
+
+        updateToggleButtonStyles()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -103,6 +138,28 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 true
             }
             else -> super.onOptionsItemSelected(item)
+        }
+    }
+
+    private fun updateToggleButtonStyles() {
+        if (isBodyweightPercentView) {
+            // % BW selected
+            viewWeightButton.setBackgroundColor(0xFFE0E0E0.toInt())
+            viewWeightButton.setTextColor(0xFF666666.toInt())
+            viewWeightButton.setTypeface(null, android.graphics.Typeface.NORMAL)
+
+            viewPercentBWButton.setBackgroundColor(0xFF2196F3.toInt())
+            viewPercentBWButton.setTextColor(0xFFFFFFFF.toInt())
+            viewPercentBWButton.setTypeface(null, android.graphics.Typeface.BOLD)
+        } else {
+            // Weight selected
+            viewWeightButton.setBackgroundColor(0xFF2196F3.toInt())
+            viewWeightButton.setTextColor(0xFFFFFFFF.toInt())
+            viewWeightButton.setTypeface(null, android.graphics.Typeface.BOLD)
+
+            viewPercentBWButton.setBackgroundColor(0xFFE0E0E0.toInt())
+            viewPercentBWButton.setTextColor(0xFF666666.toInt())
+            viewPercentBWButton.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
     }
 
@@ -123,27 +180,28 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 textColor = Color.GRAY
             }
 
-            // Left Y-axis (weight)
+            // Left Y-axis (weight in lbs OR bodyweight %)
             axisLeft.apply {
                 setDrawGridLines(true)
                 textColor = Color.GRAY
                 axisMinimum = 0f
             }
 
-            // Right Y-axis (disable)
+            // Right Y-axis (disable by default)
             axisRight.isEnabled = false
 
             // Legend
             legend.apply {
                 isEnabled = true
                 textColor = Color.GRAY
-                textSize = 12f  // Increased from 10f
+                textSize = 12f
                 form = com.github.mikephil.charting.components.Legend.LegendForm.LINE
-                formSize = 16f  // Increased from 12f
-                xEntrySpace = 12f  // Slightly more space
+                formSize = 16f
+                xEntrySpace = 12f
             }
         }
     }
+
     private fun loadExercises() {
         lifecycleScope.launch {
             allExercises = withContext(Dispatchers.IO) {
@@ -171,7 +229,13 @@ class ExerciseProgressActivity : AppCompatActivity() {
             exerciseSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     currentExercise = allExercises[position]
-                    updateChart()
+                    // Load exercise name info
+                    lifecycleScope.launch {
+                        currentExerciseName = withContext(Dispatchers.IO) {
+                            db.workoutDao().getExerciseNameByName(currentExercise)
+                        }
+                        updateChart()
+                    }
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
@@ -205,15 +269,14 @@ class ExerciseProgressActivity : AppCompatActivity() {
         repFilterSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 when(position) {
-                    0 -> { currentRepFilterMin = 1; currentRepFilterMax = null }  // 1+ Reps
-                    1 -> { currentRepFilterMin = 3; currentRepFilterMax = null }  // 3+ Reps
-                    2 -> { currentRepFilterMin = 5; currentRepFilterMax = null }  // 5+ Reps
-                    3 -> { currentRepFilterMin = 8; currentRepFilterMax = null }  // 8+ Reps
-                    4 -> { currentRepFilterMin = 10; currentRepFilterMax = null } // 10+ Reps
-                    5 -> { currentRepFilterMin = 3; currentRepFilterMax = 5 }     // 3-5 Reps (strength)
-                    6 -> { currentRepFilterMin = 5; currentRepFilterMax = 8 }     // 5-8 Reps (general)
-                    7 -> { currentRepFilterMin = 8; currentRepFilterMax = 10 }    // 8-10 Reps (hypertrophy)
-                    else -> { currentRepFilterMin = 1; currentRepFilterMax = null }
+                    0 -> { currentRepFilterMin = 1; currentRepFilterMax = null }
+                    1 -> { currentRepFilterMin = 3; currentRepFilterMax = null }
+                    2 -> { currentRepFilterMin = 5; currentRepFilterMax = null }
+                    3 -> { currentRepFilterMin = 8; currentRepFilterMax = null }
+                    4 -> { currentRepFilterMin = 10; currentRepFilterMax = null }
+                    5 -> { currentRepFilterMin = 3; currentRepFilterMax = 5 }
+                    6 -> { currentRepFilterMin = 5; currentRepFilterMax = 8 }
+                    7 -> { currentRepFilterMin = 8; currentRepFilterMax = 10 }
                 }
                 updateChart()
             }
@@ -226,12 +289,12 @@ class ExerciseProgressActivity : AppCompatActivity() {
         timeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         timePeriodSpinner.adapter = timeAdapter
 
-        // Set initial selection from intent (passed from Trends & PRs)
-        val initialTimePeriod = intent.getIntExtra("TIME_PERIOD", 3)
-        val timePosition = when(initialTimePeriod) {
-            0 -> 0  // This Week -> Last 30 Days
-            1 -> 0  // This Month -> Last 30 Days
-            2 -> 1  // Last 90 Days -> Last 90 Days
+        // Set initial time period from intent or default to All Time
+        val initialDays = intent.getIntExtra("DAYS_PERIOD", -1)
+        val timePosition = when(initialDays) {
+            30 -> 0
+            90 -> 1
+            180 -> 2
             else -> 3  // Default to All Time
         }
         timePeriodSpinner.setSelection(timePosition)
@@ -257,9 +320,11 @@ class ExerciseProgressActivity : AppCompatActivity() {
             return
         }
 
+        val isBodyweightExercise = currentExerciseName?.isBodyweightExercise ?: false
+
         lifecycleScope.launch {
             val dataPoints = withContext(Dispatchers.IO) {
-                loadExerciseData(currentExercise, currentRepFilterMin, currentRepFilterMax, currentDaysPeriod)
+                loadExerciseData(currentExercise, currentRepFilterMin, currentRepFilterMax, currentDaysPeriod, isBodyweightExercise)
             }
 
             if (dataPoints.isEmpty()) {
@@ -271,31 +336,58 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
             statsContainer.visibility = View.VISIBLE
 
-            // Create chart entries
+            // Create chart entries based on view mode
             val actualWeightEntries = mutableListOf<Entry>()
             val estimated1RMEntries = mutableListOf<Entry>()
 
             dataPoints.forEachIndexed { index, point ->
-                actualWeightEntries.add(Entry(index.toFloat(), point.weight))
-                val estimated1RM = calculate1RM(point.weight, point.reps)
-                estimated1RMEntries.add(Entry(index.toFloat(), estimated1RM))
+                if (isBodyweightPercentView) {
+                    // BW% View - show as percentage of bodyweight
+                    if (point.bodyweight != null && point.bodyweight > 0) {
+                        val displayWeight = point.displayWeight  // This is added weight only for bodyweight exercises
+                        val totalWeight = if (isBodyweightExercise) {
+                            point.bodyweight + displayWeight
+                        } else {
+                            displayWeight
+                        }
+                        val estimated1RM = calculate1RM(totalWeight, point.reps)
+                        val bwPercent = (estimated1RM / point.bodyweight) * 100
+
+                        actualWeightEntries.add(Entry(index.toFloat(), (totalWeight / point.bodyweight) * 100))
+                        estimated1RMEntries.add(Entry(index.toFloat(), bwPercent))
+                    }
+                } else {
+                    // 1RM View - show absolute values in lbs
+                    val displayWeight = point.displayWeight
+                    val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
+                        point.bodyweight + displayWeight
+                    } else {
+                        displayWeight
+                    }
+
+                    actualWeightEntries.add(Entry(index.toFloat(), totalWeight))
+                    val estimated1RM = calculate1RM(totalWeight, point.reps)
+                    estimated1RMEntries.add(Entry(index.toFloat(), estimated1RM))
+                }
             }
 
             // Create datasets
+            val yAxisLabel = if (isBodyweightPercentView) "% BW" else "lbs"
+
             val actualDataSet = LineDataSet(actualWeightEntries, "Actual Weight").apply {
                 color = Color.parseColor("#2196F3") // Blue
                 setCircleColor(Color.parseColor("#2196F3"))
                 lineWidth = 2f
                 circleRadius = 5f
-                setDrawValues(true) // Enable value labels
+                setDrawValues(true)
                 valueTextSize = 10f
                 valueTextColor = Color.parseColor("#2196F3")
                 mode = LineDataSet.Mode.LINEAR
+                axisDependency = com.github.mikephil.charting.components.YAxis.AxisDependency.LEFT
 
                 // Custom formatter to show reps instead of weight
                 valueFormatter = object : ValueFormatter() {
                     override fun getFormattedValue(value: Float): String {
-                        // Find the matching data point by index
                         val entry = actualWeightEntries.find { it.y == value }
                         if (entry != null) {
                             val index = entry.x.toInt()
@@ -316,21 +408,30 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 setDrawValues(false)
                 mode = LineDataSet.Mode.LINEAR
                 enableDashedLine(10f, 5f, 0f)
+                axisDependency = com.github.mikephil.charting.components.YAxis.AxisDependency.LEFT
             }
 
             // Calculate linear trend line for 1RM
             val trendLineEntries = calculateLinearTrendLine(estimated1RMEntries)
             val trendLineDataSet = LineDataSet(trendLineEntries, "1RM Trend").apply {
                 color = Color.parseColor("#4CAF50") // Green
-                lineWidth = 1.5f  // Thinner line
+                lineWidth = 1.5f
                 setDrawCircles(false)
                 setDrawValues(false)
                 mode = LineDataSet.Mode.LINEAR
-                enableDashedLine(10f, 5f, 0f)  // Make it dashed
+                enableDashedLine(10f, 5f, 0f)
+                axisDependency = com.github.mikephil.charting.components.YAxis.AxisDependency.LEFT
             }
 
-            val lineData = LineData(actualDataSet, estimated1RMDataSet, trendLineDataSet)
+            val dataSets = mutableListOf<com.github.mikephil.charting.interfaces.datasets.ILineDataSet>(
+                actualDataSet, estimated1RMDataSet, trendLineDataSet
+            )
+
+            val lineData = LineData(dataSets)
             chart.data = lineData
+
+            // Update Y-axis label
+            chart.axisLeft.setDrawLabels(true)
 
             // Format X-axis with dates
             chart.xAxis.valueFormatter = object : ValueFormatter() {
@@ -348,11 +449,17 @@ class ExerciseProgressActivity : AppCompatActivity() {
             chart.invalidate()
 
             // Update stats
-            updateStats(dataPoints)
+            updateStats(dataPoints, isBodyweightExercise)
         }
     }
 
-    private suspend fun loadExerciseData(exerciseName: String, minReps: Int, maxReps: Int?, daysPeriod: Int): List<DataPoint> {
+    private suspend fun loadExerciseData(
+        exerciseName: String,
+        minReps: Int,
+        maxReps: Int?,
+        daysPeriod: Int,
+        isBodyweightExercise: Boolean
+    ): List<DataPoint> {
         return withContext(Dispatchers.IO) {
             val endDate = System.currentTimeMillis()
             val startDate = if (daysPeriod > 0) {
@@ -375,17 +482,29 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 val bestSet = sets
                     .filter { set ->
                         if (maxReps != null) {
-                            // Rep range filter: e.g., 1-5 reps
                             set.reps >= minReps && set.reps <= maxReps
                         } else {
-                            // Min reps filter: e.g., 3+ reps
                             set.reps >= minReps
                         }
                     }
-                    .maxByOrNull { it.weight }
+                    .maxByOrNull { set ->
+                        // For bodyweight exercises, calculate 1RM with bodyweight included for comparison
+                        val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
+                            workout.bodyweight + set.weight
+                        } else {
+                            set.weight
+                        }
+                        calculate1RM(totalWeight, set.reps)
+                    }
 
                 if (bestSet != null) {
-                    dataPoints.add(DataPoint(workout.date, bestSet.weight, bestSet.reps))
+                    // Store display weight (for bodyweight exercises, this is just the added weight)
+                    dataPoints.add(DataPoint(
+                        date = workout.date,
+                        displayWeight = bestSet.weight,  // Added weight only
+                        reps = bestSet.reps,
+                        bodyweight = workout.bodyweight  // May be null
+                    ))
                 }
             }
 
@@ -432,34 +551,71 @@ class ExerciseProgressActivity : AppCompatActivity() {
         )
     }
 
-    private fun updateStats(dataPoints: List<DataPoint>) {
+    private fun updateStats(dataPoints: List<DataPoint>, isBodyweightExercise: Boolean) {
         if (dataPoints.isEmpty()) return
 
-        // Max 1RM - highest estimated 1RM
-        val max1RM = dataPoints.maxByOrNull { calculate1RM(it.weight, it.reps) }
-            ?.let { calculate1RM(it.weight, it.reps) } ?: 0f
-        maxOneRmValueText.text = String.format("%.1f lbs", max1RM)
+        // Calculate 1RMs for all points
+        val oneRMs = dataPoints.map { point ->
+            val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
+                point.bodyweight + point.displayWeight
+            } else {
+                point.displayWeight
+            }
+            calculate1RM(totalWeight, point.reps)
+        }
 
-        // PR (Personal Record) - highest weight with reps
-        val prPoint = dataPoints.maxByOrNull { it.weight }
-        if (prPoint != null) {
-            prValueText.text = String.format("%d @ %.1f lbs", prPoint.reps, prPoint.weight)
+        // Max 1RM
+        val max1RM = oneRMs.maxOrNull() ?: 0f
+        maxOneRmValueText.text = if (isBodyweightPercentView && dataPoints.firstOrNull()?.bodyweight != null) {
+            val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
+            "%.1f%% BW".format((max1RM / avgBW) * 100)
+        } else {
+            "%.1f lbs".format(max1RM)
+        }
+
+        // PR - find the point with highest 1RM
+        val prIndex = oneRMs.indexOf(oneRMs.maxOrNull())
+        if (prIndex >= 0) {
+            val prPoint = dataPoints[prIndex]
+            val totalWeight = if (isBodyweightExercise && prPoint.bodyweight != null) {
+                prPoint.bodyweight + prPoint.displayWeight
+            } else {
+                prPoint.displayWeight
+            }
+            prValueText.text = String.format("%d @ %.1f lbs", prPoint.reps, totalWeight)
         } else {
             prValueText.text = "-"
         }
 
-        // Trend - compare recent average to older average
+        // Trend
         val trend = if (dataPoints.size >= 4) {
             val recentPoints = dataPoints.takeLast(dataPoints.size / 2)
             val olderPoints = dataPoints.take(dataPoints.size / 2)
-            val recentAvg = recentPoints.map { it.weight }.average()
-            val olderAvg = olderPoints.map { it.weight }.average()
+
+            val recentAvg = recentPoints.mapIndexed { i, point ->
+                val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
+                    point.bodyweight + point.displayWeight
+                } else {
+                    point.displayWeight
+                }
+                calculate1RM(totalWeight, point.reps)
+            }.average()
+
+            val olderAvg = olderPoints.mapIndexed { i, point ->
+                val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
+                    point.bodyweight + point.displayWeight
+                } else {
+                    point.displayWeight
+                }
+                calculate1RM(totalWeight, point.reps)
+            }.average()
+
             val percentChange = ((recentAvg - olderAvg) / olderAvg * 100)
             if (percentChange > 0) {
-                trendValueText.setTextColor(Color.parseColor("#4CAF50")) // Green
+                trendValueText.setTextColor(Color.parseColor("#4CAF50"))
                 "↑ %.1f%%".format(percentChange)
             } else {
-                trendValueText.setTextColor(Color.parseColor("#F44336")) // Red
+                trendValueText.setTextColor(Color.parseColor("#F44336"))
                 "↓ %.1f%%".format(Math.abs(percentChange))
             }
         } else {
@@ -467,7 +623,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
         }
         trendValueText.text = trend
 
-        // Frequency - average days between workouts
+        // Frequency
         val frequency = if (dataPoints.size >= 2) {
             val totalDays = (dataPoints.last().date - dataPoints.first().date) / (1000 * 60 * 60 * 24)
             val avgDays = totalDays.toFloat() / (dataPoints.size - 1)
@@ -483,7 +639,8 @@ class ExerciseProgressActivity : AppCompatActivity() {
             .setTitle("About 1RM Projection")
             .setMessage("Estimated using the Epley formula: 1RM = weight × (1 + reps ÷ 30)\n\n" +
                     "⚠️ This is just an estimate and can vary significantly based on rep count.\n\n" +
-                    "💡 Tip: Pick a consistent rep range (like 3-5 or 8-10 reps) and track progress within that range for more meaningful comparisons.")
+                    "💡 Tip: Pick a consistent rep range (like 3-5 or 8-10 reps) and track progress within that range for more meaningful comparisons.\n\n" +
+                    "For bodyweight exercises: Total weight = Your bodyweight + added weight (plates, vest, etc.)")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
     }
@@ -491,7 +648,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
     private fun showTrendExplanation() {
         AlertDialog.Builder(this)
             .setTitle("How Trend is Calculated")
-            .setMessage("Compares average weight from the first half of your workouts to the second half.\n\n" +
+            .setMessage("Compares average 1RM from the first half of your workouts to the second half.\n\n" +
                     "Shows if you're progressing (↑ green) or regressing (↓ red) over the selected time period.")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
@@ -501,14 +658,16 @@ class ExerciseProgressActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Chart Data")
             .setMessage("Each point on the chart shows your best set from that workout.\n\n" +
-                    "For workouts with multiple sets, the set with the highest estimated 1RM is plotted.")
+                    "For workouts with multiple sets, the set with the highest estimated 1RM is plotted.\n\n" +
+                    "Toggle between '1RM View' (absolute pounds) and 'BW% View' (as percentage of bodyweight).")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
     }
 
     data class DataPoint(
         val date: Long,
-        val weight: Float,
-        val reps: Int
+        val displayWeight: Float,  // For bodyweight exercises, this is ONLY the added weight
+        val reps: Int,
+        val bodyweight: Float? = null  // User's bodyweight on this date (may be null)
     )
 }

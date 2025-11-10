@@ -175,6 +175,7 @@ interface WorkoutDao {
         INNER JOIN exercise_sets es ON e.id = es.exerciseId
         WHERE w.date >= :startDate AND w.date <= :endDate
         AND e.bodyParts IS NOT NULL AND e.bodyParts != ''
+        AND es.setType != 'warmup'
         GROUP BY e.id
     """)
     suspend fun getBodyPartStatsRaw(startDate: Long, endDate: Long): List<BodyPartStatRaw>
@@ -206,6 +207,7 @@ interface WorkoutDao {
         INNER JOIN exercise_sets es ON e.id = es.exerciseId
         LEFT JOIN exercise_names en ON e.exerciseName = en.fullName
         WHERE w.date >= :startDate AND w.date <= :endDate
+        AND es.setType != 'warmup'
         GROUP BY en.category
         ORDER BY setCount DESC
     """)
@@ -430,5 +432,21 @@ interface WorkoutDao {
         val date: Long,
         val exerciseNames: String?,
         val exerciseCount: Int
+    )
+
+    // ========== BODYWEIGHT TRACKING ==========
+
+    @Query("""
+        SELECT date, bodyweight
+        FROM workouts
+        WHERE bodyweight IS NOT NULL
+        AND date >= :startDate AND date <= :endDate
+        ORDER BY date ASC
+    """)
+    suspend fun getBodyweightData(startDate: Long, endDate: Long): List<BodyweightDataPoint>
+
+    data class BodyweightDataPoint(
+        val date: Long,
+        val bodyweight: Float
     )
 }

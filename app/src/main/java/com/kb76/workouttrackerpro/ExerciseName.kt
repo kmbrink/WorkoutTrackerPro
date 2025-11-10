@@ -10,5 +10,6 @@ data class ExerciseName(
     val fullName: String,
     val abbreviation: String,
     val defaultBodyParts: String,
-    val category: String = "Other"  // NEW FIELD
+    val category: String = "Other",
+    val isBodyweightExercise: Boolean = false  // NEW FIELD - true for Pull Up, Dips, etc.
 )
