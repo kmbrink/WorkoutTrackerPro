@@ -21,8 +21,8 @@ class ExerciseDetailAdapter(
     private val onEditExerciseBodyParts: (Exercise) -> Unit,
     private val onViewHistory: (String) -> Unit,
     private val onDeleteExercise: (Exercise) -> Unit,
-    private val onCycleSetType: (ExerciseSet, String) -> Unit,  // NEW
-    private val onSaveSetComment: (ExerciseSet, String) -> Unit // NEW
+    private val onCycleSetType: (ExerciseSet, String) -> Unit,
+    private val onSaveSetComment: (ExerciseSet, String) -> Unit
 ) : RecyclerView.Adapter<ExerciseDetailAdapter.ViewHolder>() {
 
     private var exercises = listOf<ExerciseWithSets>()
@@ -213,14 +213,50 @@ class ExerciseDetailAdapter(
         }
 
         private fun createCondensedSummary(sets: List<ExerciseSet>): String {
-            return sets.joinToString(", ") { set ->
-                val hasSpecialDetails = when (set.setType) {
-                    "myoreps" -> set.repsDetail.isNotEmpty()
-                    "dropset" -> set.repsDetail.isNotEmpty() && set.weightsDetail.isNotEmpty()
-                    else -> false
+            // Filter out warm-ups
+            val nonWarmupSets = sets.filter { it.setType != "warmup" }
+
+            if (nonWarmupSets.isEmpty()) {
+                return "(no working sets)"
+            }
+
+            return nonWarmupSets.joinToString(", ") { set ->
+                val badge = when (set.setType) {
+                    "working" -> "W"
+                    "myoreps" -> "M"
+                    "dropset" -> "D"
+                    "negative" -> "N"
+                    "partial" -> "P"
+                    else -> "W"
                 }
-                val asterisk = if (hasSpecialDetails) "*" else ""
-                "${set.reps}@${set.weight.toInt()}$asterisk"
+
+                when (set.setType) {
+                    "myoreps" -> {
+                        // Format: "M 9,4,3,3,2 @ 155"
+                        if (set.repsDetail.isNotEmpty()) {
+                            "$badge ${set.reps},${set.repsDetail.replace(",", ",")} @ ${set.weight.toInt()}"
+                        } else {
+                            "$badge ${set.reps} @ ${set.weight.toInt()}"
+                        }
+                    }
+                    "dropset" -> {
+                        // Format: "D 9@155, 7@135, 5@115"
+                        if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
+                            val weights = set.weightsDetail.split(",")
+                            val reps = set.repsDetail.split(",")
+                            val drops = weights.zip(reps).joinToString(", ") { (w, r) ->
+                                "${r.trim()}@${w.trim().toDoubleOrNull()?.toInt() ?: w.trim()}"
+                            }
+                            "$badge ${set.reps}@${set.weight.toInt()}, $drops"
+                        } else {
+                            "$badge ${set.reps} @ ${set.weight.toInt()}"
+                        }
+                    }
+                    else -> {
+                        // Regular format: "W 12 @ 155"
+                        "$badge ${set.reps} @ ${set.weight.toInt()}"
+                    }
+                }
             }
         }
 

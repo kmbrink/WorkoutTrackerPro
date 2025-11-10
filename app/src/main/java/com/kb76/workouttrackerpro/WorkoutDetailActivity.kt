@@ -80,7 +80,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
             onEditExerciseBodyParts = { exercise -> showEditBodyPartsDialog(exercise) },
             onViewHistory = { exerciseName -> showFullExerciseHistory(exerciseName) },
             onDeleteExercise = { exercise -> showDeleteExerciseDialog(exercise) },
-            // ⭐ ADD THESE TWO NEW CALLBACKS:
             onCycleSetType = { set, nextType ->
                 lifecycleScope.launch(Dispatchers.IO) {
                     val updatedSet = set.copy(setType = nextType)
@@ -181,8 +180,8 @@ class WorkoutDetailActivity : AppCompatActivity() {
             displayItems.add("+ Add New Exercise")
             exerciseNames.add("+ Add New Exercise")
 
-            displayItems.add("✏️ Manage Exercises")  // ADD THIS
-            exerciseNames.add("✏️ Manage Exercises")  // ADD THIS
+            displayItems.add("✏️ Manage Exercises")
+            exerciseNames.add("✏️ Manage Exercises")
 
             AlertDialog.Builder(this@WorkoutDetailActivity)
                 .setTitle("Select Exercise")
@@ -193,7 +192,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                         return@setItems
                     } else if (selectedName == "+ Add New Exercise") {
                         showAddNewExerciseDialog()
-                    } else if (selectedName == "✏️ Manage Exercises") {  // ADD THIS
+                    } else if (selectedName == "✏️ Manage Exercises") {
                         val intent = Intent(this@WorkoutDetailActivity, ManageExercisesActivity::class.java)
                         startActivity(intent)
                     } else {
@@ -376,6 +375,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                         inputType = android.text.InputType.TYPE_CLASS_NUMBER
                     }
                     myorepsClustersContainer.addView(clusterInput)
+                    clusterInput.requestFocus()
                 }
             }
             myorepsContainer.addView(addMyorepsButton)
@@ -435,6 +435,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     dropRow.addView(dropRepsInput)
                     dropRow.addView(dropWeightInput)
                     dropsContainer.addView(dropRow)
+                    dropRepsInput.requestFocus()
                 }
             }
             dropsetContainer.addView(addDropButton)
@@ -447,14 +448,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     "myoreps" -> {
                         myorepsContainer.visibility = View.VISIBLE
                         dropsetContainer.visibility = View.GONE
-                        // FIX #2: Only pre-populate myoreps if the user hasn't changed the type
-                        // Don't auto-populate here - let user add clusters manually
                     }
                     "dropset" -> {
                         myorepsContainer.visibility = View.GONE
                         dropsetContainer.visibility = View.VISIBLE
-                        // FIX #2: Don't pre-populate dropset fields
-                        // User can manually add drops if needed
                     }
                     else -> {
                         myorepsContainer.visibility = View.GONE
@@ -531,7 +528,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                                 setNumber = setNumber,
                                 reps = reps,
                                 weight = weight,
-                                setType = selectedSetType,  // FIX #3: Use the selected set type, not lastSet's type
+                                setType = selectedSetType,
                                 repsDetail = repsDetail,
                                 weightsDetail = weightsDetail
                             )
@@ -594,6 +591,38 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 setPadding(50, 20, 50, 20)
             }
 
+            // Set Type Selector
+            val setTypeLabel = TextView(this@WorkoutDetailActivity).apply {
+                text = "Set Type:"
+                textSize = 14f
+                setTextColor(0xFF666666.toInt())
+                setPadding(0, 0, 0, 8)
+            }
+            dialogView.addView(setTypeLabel)
+
+            val setTypes = arrayOf("Working", "Warm Up", "Myoreps", "Dropset", "Negative", "Partial")
+            val setTypeValues = arrayOf("working", "warmup", "myoreps", "dropset", "negative", "partial")
+
+            val setTypeSpinner = android.widget.Spinner(this@WorkoutDetailActivity).apply {
+                adapter = ArrayAdapter(
+                    this@WorkoutDetailActivity,
+                    android.R.layout.simple_spinner_item,
+                    setTypes
+                ).apply {
+                    setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                val currentTypeIndex = setTypeValues.indexOf(set.setType)
+                setSelection(if (currentTypeIndex >= 0) currentTypeIndex else 0)
+            }
+            dialogView.addView(setTypeSpinner)
+
+            // Spacer
+            dialogView.addView(View(this@WorkoutDetailActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 24
+                )
+            })
+
             // Main set inputs
             val mainLabel = TextView(this@WorkoutDetailActivity).apply {
                 text = "Main Set:"
@@ -647,7 +676,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply {
-                            setMargins(0, 0, 0, 16) // Add bottom margin for spacing
+                            setMargins(0, 0, 0, 16)
                         }
                     }
                     myorepsClustersContainer.addView(clusterInput)
@@ -664,10 +693,11 @@ class WorkoutDetailActivity : AppCompatActivity() {
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply {
-                            setMargins(0, 0, 0, 16) // Add bottom margin for spacing
+                            setMargins(0, 0, 0, 16)
                         }
                     }
                     myorepsClustersContainer.addView(clusterInput)
+                    clusterInput.requestFocus()
                 }
             }
             myorepsContainer.addView(addMyorepsButton)
@@ -762,11 +792,34 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     dropRow.addView(dropRepsInput)
                     dropRow.addView(dropWeightInput)
                     dropsContainer.addView(dropRow)
+                    dropRepsInput.requestFocus()
                 }
             }
             dropsetContainer.addView(addDropButton)
 
             dialogView.addView(dropsetContainer)
+
+            // Add listener to show/hide special containers based on set type selection
+            setTypeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    when (setTypeValues[position]) {
+                        "myoreps" -> {
+                            myorepsContainer.visibility = View.VISIBLE
+                            dropsetContainer.visibility = View.GONE
+                        }
+                        "dropset" -> {
+                            myorepsContainer.visibility = View.GONE
+                            dropsetContainer.visibility = View.VISIBLE
+                        }
+                        else -> {
+                            myorepsContainer.visibility = View.GONE
+                            dropsetContainer.visibility = View.GONE
+                        }
+                    }
+                }
+
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
 
             AlertDialog.Builder(this@WorkoutDetailActivity)
                 .setTitle("${exercise?.exerciseName ?: "Exercise"} - Edit Set ${set.setNumber}")
@@ -774,11 +827,12 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 .setPositiveButton("Save") { _, _ ->
                     val reps = repsInput.text.toString().toIntOrNull() ?: 0
                     val weight = if (weightInput.text.toString().trim().isEmpty()) 0f else weightInput.text.toString().toFloatOrNull() ?: 0f
+                    val selectedSetType = setTypeValues[setTypeSpinner.selectedItemPosition]
 
                     var repsDetail = ""
                     var weightsDetail = ""
 
-                    when (set.setType) {
+                    when (selectedSetType) {
                         "myoreps" -> {
                             // Collect all cluster reps
                             val clusters = mutableListOf<String>()
@@ -815,6 +869,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     lifecycleScope.launch(Dispatchers.IO) {
                         db.workoutDao().updateSet(
                             set.copy(
+                                setType = selectedSetType,
                                 reps = reps,
                                 weight = weight,
                                 repsDetail = repsDetail,
@@ -890,15 +945,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
         }
     }
 
-    // NOTE: This is a PARTIAL file showing just the updated showExerciseHistoryAndAdd function
-// Copy this function to replace the existing one in WorkoutDetailActivity.kt (around line 732)
-
-    // NOTE: This is a PARTIAL file showing just the updated showExerciseHistoryAndAdd function
-// Copy this function to replace the existing one in WorkoutDetailActivity.kt (around line 732)
-
-    // NOTE: This is a PARTIAL file showing just the updated showExerciseHistoryAndAdd function
-// Copy this function to replace the existing one in WorkoutDetailActivity.kt (around line 732)
-
     private fun showExerciseHistoryAndAdd(exerciseName: String) {
         lifecycleScope.launch {
             val lastExercise: Exercise?
@@ -911,34 +957,27 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 lastExercise = lastEx
                 lastSets = lastEx?.let { db.workoutDao().getSetsForExercise(it.id) } ?: emptyList()
 
-                // IMPROVEMENT #2: Get default body parts from exercise_names table
                 val exerciseNameObj = db.workoutDao().getExerciseNameByName(exerciseName)
                 bodyPartsList = if (exerciseNameObj != null && exerciseNameObj.defaultBodyParts.isNotEmpty()) {
-                    // Use default body parts from exercise definition
                     exerciseNameObj.defaultBodyParts.split(",").map { it.trim() }
                 } else {
-                    // Fall back to most recent body parts used
                     val bodyParts = db.workoutDao().getMostRecentBodyPartsForExerciseName(exerciseName)
                     bodyParts?.split(",")?.map { it.trim() } ?: emptyList()
                 }
 
-                // Filter to only include active body parts
                 val activeBodyParts = db.workoutDao().getActiveBodyPartNames()
                 bodyPartsList = bodyPartsList.filter { activeBodyParts.contains(it) }
 
                 pr = db.workoutDao().getPersonalRecord(exerciseName) ?: 0f
             }
 
-            // IMPROVEMENT #1: Custom dialog with proper button layout
             val dialogView = LinearLayout(this@WorkoutDetailActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(50, 40, 50, 40)
             }
 
-            // Show history message
             val messageText = TextView(this@WorkoutDetailActivity).apply {
                 val message = if (lastSets.isNotEmpty()) {
-                    // Use condensed format: 12@135, 10@155, 8@165*
                     val setsSummary = lastSets.joinToString(", ") { set ->
                         val hasSpecialDetails = when (set.setType) {
                             "myoreps" -> set.repsDetail.isNotEmpty()
@@ -961,7 +1000,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
             }
             dialogView.addView(messageText)
 
-            // Top buttons row: Blank Entry + Copy Last
             val topButtonsRow = LinearLayout(this@WorkoutDetailActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
@@ -997,14 +1035,12 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
             dialogView.addView(topButtonsRow)
 
-            // Spacer
             dialogView.addView(View(this@WorkoutDetailActivity).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 16
                 )
             })
 
-            // View History button
             val historyButton = Button(this@WorkoutDetailActivity).apply {
                 text = "View Full History"
                 layoutParams = LinearLayout.LayoutParams(
@@ -1015,14 +1051,12 @@ class WorkoutDetailActivity : AppCompatActivity() {
             }
             dialogView.addView(historyButton)
 
-            // Create and show the dialog
             val dialog = AlertDialog.Builder(this@WorkoutDetailActivity)
                 .setTitle(exerciseName)
                 .setView(dialogView)
                 .setNegativeButton("Cancel", null)
                 .create()
 
-            // Update button click listeners to dismiss dialog
             blankButton.setOnClickListener {
                 dialog.dismiss()
                 saveExercise(exerciseName, bodyPartsList)
@@ -1031,12 +1065,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
             copyButton.setOnClickListener {
                 dialog.dismiss()
                 lifecycleScope.launch(Dispatchers.IO) {
-                    // Check if exercise already exists in this workout
                     val existingExercises = db.workoutDao().getExercisesForWorkout(workoutId)
                     val existingExercise = existingExercises.find { it.exerciseName == exerciseName }
 
                     if (existingExercise != null) {
-                        // Exercise exists - just add sets to it
                         val existingSets = db.workoutDao().getSetsForExercise(existingExercise.id)
                         val startingSetNumber = existingSets.size + 1
 
@@ -1059,7 +1091,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
                             Toast.makeText(this@WorkoutDetailActivity, "Added ${lastSets.size} sets", Toast.LENGTH_SHORT).show()
                         }
                     } else {
-                        // Exercise doesn't exist - create it with sets
                         val newExerciseId = db.workoutDao().insertExercise(
                             Exercise(
                                 workoutId = workoutId,
@@ -1128,7 +1159,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
             val items = history.map { (exercise, sets, date) ->
                 val dateStr = dateFormat.format(Date(date))
-                // Use condensed format: 12@135, 10@155, 8@165*
                 val setsSummary = sets.joinToString(", ") { set ->
                     val hasSpecialDetails = when (set.setType) {
                         "myoreps" -> set.repsDetail.isNotEmpty()
@@ -1148,12 +1178,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     val bodyParts = selectedExercise.bodyParts.split(",").map { it.trim() }
 
                     lifecycleScope.launch(Dispatchers.IO) {
-                        // Check if exercise already exists
                         val existingExercises = db.workoutDao().getExercisesForWorkout(workoutId)
                         val existingExercise = existingExercises.find { it.exerciseName == exerciseName }
 
                         if (existingExercise != null) {
-                            // Add sets to existing exercise
                             val existingSets = db.workoutDao().getSetsForExercise(existingExercise.id)
                             val startingSetNumber = existingSets.size + 1
 
@@ -1176,7 +1204,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
                                 Toast.makeText(this@WorkoutDetailActivity, "Added ${selectedSets.size} sets", Toast.LENGTH_SHORT).show()
                             }
                         } else {
-                            // Create new exercise with selected sets
                             val newExerciseId = db.workoutDao().insertExercise(
                                 Exercise(
                                     workoutId = workoutId,
@@ -1252,7 +1279,6 @@ class WorkoutDetailActivity : AppCompatActivity() {
     private fun showEditDateDialog() {
         val calendar = Calendar.getInstance()
 
-        // Get current workout date
         lifecycleScope.launch {
             val workout = withContext(Dispatchers.IO) {
                 db.workoutDao().getWorkoutById(workoutId)
@@ -1261,23 +1287,18 @@ class WorkoutDetailActivity : AppCompatActivity() {
             workout?.let {
                 calendar.timeInMillis = it.date
 
-                // Show date picker
                 val datePickerDialog = android.app.DatePickerDialog(
                     this@WorkoutDetailActivity,
                     { _, year, month, dayOfMonth ->
-                        // After date is picked, show time picker
                         val timePickerDialog = android.app.TimePickerDialog(
                             this@WorkoutDetailActivity,
                             { _, hourOfDay, minute ->
-                                // Update calendar with selected date and time
                                 calendar.set(year, month, dayOfMonth, hourOfDay, minute)
 
-                                // Save updated date
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     db.workoutDao().updateWorkout(workout.copy(date = calendar.timeInMillis))
 
                                     withContext(Dispatchers.Main) {
-                                        // Update displayed date
                                         val dateText = findViewById<TextView>(R.id.dateText)
                                         val dateFormat = SimpleDateFormat("MMMM dd, yyyy h:mm a", Locale.getDefault())
                                         dateText.text = dateFormat.format(Date(calendar.timeInMillis))
@@ -1349,10 +1370,9 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     }
                     .setNegativeButton("Cancel", null)
 
-                // Only show delete button if notes exist
                 if (currentNotes.isNotEmpty()) {
                     dialog.setNeutralButton("Delete") { _, _ ->
-                        saveWorkoutNotes("") // Clear the notes
+                        saveWorkoutNotes("")
                     }
                 }
 
@@ -1389,26 +1409,24 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 }
             }
 
-            // Build compact summary
             val summaryText = StringBuilder()
             exercises.forEach { exerciseWithSets ->
                 val exercise = exerciseWithSets.exercise
-                summaryText.append("${exercise.exerciseName}\n")
+                summaryText.append("${exercise.exerciseName}:\n")
 
-                // Show condensed sets
-                val condensedSets = exerciseWithSets.sets.joinToString(", ") { set ->
-                    val hasSpecialDetails = when (set.setType) {
-                        "myoreps" -> set.repsDetail.isNotEmpty()
-                        "dropset" -> set.repsDetail.isNotEmpty() && set.weightsDetail.isNotEmpty()
-                        else -> false
+                // Filter out warm-up sets
+                val nonWarmupSets = exerciseWithSets.sets.filter { it.setType != "warmup" }
+
+                if (nonWarmupSets.isEmpty()) {
+                    summaryText.append("  (no working sets)\n\n")
+                } else {
+                    val setBadges = nonWarmupSets.joinToString(", ") { set ->
+                        formatSetWithBadge(set)
                     }
-                    val asterisk = if (hasSpecialDetails) "*" else ""
-                    "${set.reps}@${set.weight.toInt()}$asterisk"
+                    summaryText.append("  $setBadges\n\n")
                 }
-                summaryText.append("  $condensedSets\n\n")
             }
 
-            // Show in dialog
             AlertDialog.Builder(this@WorkoutDetailActivity)
                 .setTitle("Workout Summary")
                 .setMessage(summaryText.toString().trim())
@@ -1417,5 +1435,42 @@ class WorkoutDetailActivity : AppCompatActivity() {
         }
     }
 
+    private fun formatSetWithBadge(set: ExerciseSet): String {
+        val badge = when (set.setType) {
+            "working" -> "W"
+            "myoreps" -> "M"
+            "dropset" -> "D"
+            "negative" -> "N"
+            "partial" -> "P"
+            else -> "W"
+        }
 
-}  // <-- This is the class closing brace
+        return when (set.setType) {
+            "myoreps" -> {
+                // Format: "M 9,4,3,3,2 @ 155"
+                if (set.repsDetail.isNotEmpty()) {
+                    "$badge ${set.reps},${set.repsDetail.replace(",", ",")} @ ${set.weight.toInt()}"
+                } else {
+                    "$badge ${set.reps} @ ${set.weight.toInt()}"
+                }
+            }
+            "dropset" -> {
+                // Format: "D 9@155, 7@135, 5@115"
+                if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
+                    val weights = set.weightsDetail.split(",")
+                    val reps = set.repsDetail.split(",")
+                    val drops = weights.zip(reps).joinToString(", ") { (w, r) ->
+                        "${r.trim()}@${w.trim().toDoubleOrNull()?.toInt() ?: w.trim()}"
+                    }
+                    "$badge ${set.reps}@${set.weight.toInt()}, $drops"
+                } else {
+                    "$badge ${set.reps} @ ${set.weight.toInt()}"
+                }
+            }
+            else -> {
+                // Regular format: "W 12 @ 155"
+                "$badge ${set.reps} @ ${set.weight.toInt()}"
+            }
+        }
+    }
+}
