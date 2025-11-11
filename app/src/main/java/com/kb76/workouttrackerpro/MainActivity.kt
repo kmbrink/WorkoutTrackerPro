@@ -185,7 +185,7 @@ class MainActivity : AppCompatActivity() {
                         "${exerciseSummaries.joinToString("; ")}; +${exercises.size - 3} more"
                     }
 
-                    "$date\n$summary"
+                    "$date\n$summary\n"  // Added extra newline for spacing
                 }
             }.toTypedArray()
 
@@ -201,9 +201,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun createWorkoutFromTemplate(templateWorkoutId: Long) {
         lifecycleScope.launch(Dispatchers.IO) {
-            // Create new workout
+            // Get most recent bodyweight
+            val recentBodyweight = getMostRecentBodyweight()
+
+            // Create new workout with most recent bodyweight
             val workoutId = db.workoutDao().insertWorkout(
-                Workout(date = System.currentTimeMillis(), notes = "")
+                Workout(date = System.currentTimeMillis(), notes = "", bodyweight = recentBodyweight)
             )
 
             // Copy exercise names (but not sets) from template
@@ -236,8 +239,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun createBlankWorkout() {
         lifecycleScope.launch(Dispatchers.IO) {
+            // Get most recent bodyweight
+            val recentBodyweight = getMostRecentBodyweight()
+
+            // Create new workout with most recent bodyweight
             val workoutId = db.workoutDao().insertWorkout(
-                Workout(date = System.currentTimeMillis(), notes = "")
+                Workout(date = System.currentTimeMillis(), notes = "", bodyweight = recentBodyweight)
             )
             withContext(Dispatchers.Main) {
                 val intent = Intent(this@MainActivity, WorkoutDetailActivity::class.java)
@@ -247,6 +254,14 @@ class MainActivity : AppCompatActivity() {
                 startActivity(intent)
             }
         }
+    }
+
+    /**
+     * Gets the most recent bodyweight from any previous workout.
+     * Returns null if no bodyweight has been recorded yet.
+     */
+    private suspend fun getMostRecentBodyweight(): Float? {
+        return db.workoutDao().getMostRecentBodyweight()
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {

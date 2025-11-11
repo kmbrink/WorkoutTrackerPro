@@ -560,7 +560,7 @@ class AnalyticsActivity : AppCompatActivity() {
         return withContext(Dispatchers.IO) {
             val trends = mutableListOf<ExerciseTrend>()
 
-            val topExercises = db.workoutDao().getTopExercisesBySetCount(startDate, endDate, 10)
+            val topExercises = db.workoutDao().getTopExercisesBySetCount(startDate, endDate, 100)
 
             topExercises.forEach { exercise ->
                 try {

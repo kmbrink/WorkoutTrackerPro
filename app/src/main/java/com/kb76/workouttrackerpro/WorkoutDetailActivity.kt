@@ -249,12 +249,81 @@ class WorkoutDetailActivity : AppCompatActivity() {
     }
 
     private fun addExerciseToWorkout(exerciseName: String) {
+        lifecycleScope.launch {
+            // Get last exercise instance and its sets
+            val lastExercise = withContext(Dispatchers.IO) {
+                db.workoutDao().getLastExerciseInstance(exerciseName, workoutId)
+            }
+
+            val lastSets = if (lastExercise != null) {
+                withContext(Dispatchers.IO) {
+                    db.workoutDao().getSetsForExercise(lastExercise.id)
+                }
+            } else {
+                emptyList()
+            }
+
+            // Build dialog
+            val dialogView = layoutInflater.inflate(R.layout.dialog_new_workout, null)
+            val dialog = AlertDialog.Builder(this@WorkoutDetailActivity)
+                .setTitle("Add $exerciseName")
+                .setView(dialogView)
+                .create()
+
+            // Find views
+            val copyLastOption = dialogView.findViewById<LinearLayout>(R.id.optionCopyLast)
+            val copyLastTitle = dialogView.findViewById<TextView>(R.id.copyLastTitle)
+            val copyLastSubtitle = dialogView.findViewById<TextView>(R.id.copyLastSubtitle)
+            val pickPastOption = dialogView.findViewById<LinearLayout>(R.id.optionPickPast)
+            val startBlankOption = dialogView.findViewById<LinearLayout>(R.id.optionStartBlank)
+
+            // Setup Copy Last option
+            if (lastSets.isNotEmpty()) {
+                val setsSummary = lastSets.take(3).joinToString(", ") { "${it.reps}@${it.weight.toInt()}" }
+                val moreText = if (lastSets.size > 3) " + ${lastSets.size - 3} more" else ""
+
+                copyLastSubtitle.text = "$setsSummary$moreText"
+                copyLastOption.setOnClickListener {
+                    dialog.dismiss()
+                    createExerciseFromLast(exerciseName, lastExercise!!)
+                }
+            } else {
+                // Gray out - no history
+                copyLastOption.isEnabled = false
+                copyLastOption.alpha = 0.4f
+                copyLastSubtitle.text = "No history for this exercise"
+            }
+
+            // Setup Pick Past option
+            if (lastSets.isNotEmpty()) {
+                pickPastOption.setOnClickListener {
+                    dialog.dismiss()
+                    showExerciseHistoryDialog(exerciseName)
+                }
+            } else {
+                // Gray out - no history
+                pickPastOption.isEnabled = false
+                pickPastOption.alpha = 0.4f
+            }
+
+            // Setup Start Blank option (always enabled)
+            startBlankOption.setOnClickListener {
+                dialog.dismiss()
+                createBlankExercise(exerciseName)
+            }
+
+            dialog.show()
+        }
+    }
+
+    private fun createExerciseFromLast(exerciseName: String, templateExercise: Exercise) {
         lifecycleScope.launch(Dispatchers.IO) {
-            // Get body parts from last time this exercise was done
+            // Get body parts
             val bodyParts = db.workoutDao().getMostRecentBodyPartsForExerciseName(exerciseName)
                 ?: db.workoutDao().getExerciseNameByName(exerciseName)?.defaultBodyParts
                 ?: ""
 
+            // Create new exercise
             val newExercise = Exercise(
                 workoutId = workoutId,
                 exerciseName = exerciseName,
@@ -263,34 +332,19 @@ class WorkoutDetailActivity : AppCompatActivity() {
             )
             val exerciseId = db.workoutDao().insertExercise(newExercise)
 
-            // Get the last instance of this exercise (from a different workout)
-            val lastExercise = db.workoutDao().getLastExerciseInstance(exerciseName, workoutId)
-
-            if (lastExercise != null) {
-                // Copy sets from last time
-                val lastSets = db.workoutDao().getSetsForExercise(lastExercise.id)
-                lastSets.forEachIndexed { index, lastSet ->
-                    val newSet = ExerciseSet(
-                        exerciseId = exerciseId,
-                        setNumber = index + 1,
-                        reps = lastSet.reps,
-                        weight = lastSet.weight,
-                        setType = lastSet.setType,
-                        repsDetail = lastSet.repsDetail,
-                        weightsDetail = lastSet.weightsDetail
-                    )
-                    db.workoutDao().insertSet(newSet)
-                }
-            } else {
-                // No history, create default first set
-                val defaultSet = ExerciseSet(
+            // Copy sets from template
+            val lastSets = db.workoutDao().getSetsForExercise(templateExercise.id)
+            lastSets.forEachIndexed { index, lastSet ->
+                val newSet = ExerciseSet(
                     exerciseId = exerciseId,
-                    setNumber = 1,
-                    reps = 10,
-                    weight = 0f,
-                    setType = "working"
+                    setNumber = index + 1,
+                    reps = lastSet.reps,
+                    weight = lastSet.weight,
+                    setType = lastSet.setType,
+                    repsDetail = lastSet.repsDetail,
+                    weightsDetail = lastSet.weightsDetail
                 )
-                db.workoutDao().insertSet(defaultSet)
+                db.workoutDao().insertSet(newSet)
             }
 
             withContext(Dispatchers.Main) {
@@ -298,6 +352,98 @@ class WorkoutDetailActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun createBlankExercise(exerciseName: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Get body parts
+            val bodyParts = db.workoutDao().getMostRecentBodyPartsForExerciseName(exerciseName)
+                ?: db.workoutDao().getExerciseNameByName(exerciseName)?.defaultBodyParts
+                ?: ""
+
+            // Create new exercise
+            val newExercise = Exercise(
+                workoutId = workoutId,
+                exerciseName = exerciseName,
+                bodyParts = bodyParts,
+                comment = ""
+            )
+            val exerciseId = db.workoutDao().insertExercise(newExercise)
+
+            // Create one blank set
+            val defaultSet = ExerciseSet(
+                exerciseId = exerciseId,
+                setNumber = 1,
+                reps = 10,
+                weight = 0f,
+                setType = "working"
+            )
+            db.workoutDao().insertSet(defaultSet)
+
+            withContext(Dispatchers.Main) {
+                loadExercises(scrollToBottom = true)
+            }
+        }
+    }
+
+    private fun showExerciseHistoryDialog(exerciseName: String) {
+        lifecycleScope.launch {
+            // Get all past workouts where this exercise was done
+            val allWorkouts = withContext(Dispatchers.IO) {
+                db.workoutDao().getWorkoutsInRange(0, System.currentTimeMillis())
+            }
+
+            val exerciseHistory = mutableListOf<Pair<Long, Exercise>>()
+
+            withContext(Dispatchers.IO) {
+                for (workout in allWorkouts) {
+                    if (workout.id == workoutId) continue // Skip current workout
+
+                    val exercises = db.workoutDao().getExercisesForWorkout(workout.id)
+                    val matchingExercise = exercises.firstOrNull { it.exerciseName == exerciseName }
+                    if (matchingExercise != null) {
+                        exerciseHistory.add(workout.date to matchingExercise)
+                    }
+                }
+            }
+
+            if (exerciseHistory.isEmpty()) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@WorkoutDetailActivity, "No history found", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+
+            // Sort by most recent first
+            exerciseHistory.sortByDescending { it.first }
+
+            // Build dialog items
+            val items = exerciseHistory.map { (date, exercise) ->
+                val dateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+                val dateStr = dateFormat.format(Date(date))
+
+                val sets = withContext(Dispatchers.IO) {
+                    db.workoutDao().getSetsForExercise(exercise.id)
+                }
+
+                val setsSummary = sets.take(3).joinToString(", ") { "${it.reps}@${it.weight.toInt()}" }
+                val moreText = if (sets.size > 3) " + ${sets.size - 3} more" else ""
+
+                "$dateStr\n$setsSummary$moreText\n"  // Double newline for visual separation
+            }.toTypedArray()
+
+            withContext(Dispatchers.Main) {
+                AlertDialog.Builder(this@WorkoutDetailActivity)
+                    .setTitle("Pick Past $exerciseName Workout")
+                    .setItems(items) { _, which ->
+                        val selectedExercise = exerciseHistory[which].second
+                        createExerciseFromLast(exerciseName, selectedExercise)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+    }
+
 
     private fun showEditExerciseDialog(exercise: Exercise) {
         val input = EditText(this)

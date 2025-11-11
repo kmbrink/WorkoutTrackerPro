@@ -100,6 +100,10 @@ class ExerciseProgressActivity : AppCompatActivity() {
         bwLiftCheckbox.setOnCheckedChangeListener { _, isChecked ->
             // TODO: Filter to only show BW exercises when checked
             // For now, just update the chart
+            // Save checkbox state for this exercise
+            val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
+            prefs.edit().putBoolean("bw_lift_$currentExercise", isChecked).apply()
+
             updateChart()
         }
 
@@ -229,6 +233,12 @@ class ExerciseProgressActivity : AppCompatActivity() {
             exerciseSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     currentExercise = allExercises[position]
+
+                    // Load saved BW lift checkbox state for this exercise
+                    val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
+                    val savedCheckboxState = prefs.getBoolean("bw_lift_$currentExercise", false)
+                    bwLiftCheckbox.isChecked = savedCheckboxState
+
                     // Load exercise name info
                     lifecycleScope.launch {
                         currentExerciseName = withContext(Dispatchers.IO) {
@@ -314,6 +324,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
         }
     }
 
+
     private fun updateChart() {
         if (currentExercise.isEmpty()) {
             statsContainer.visibility = View.GONE
@@ -321,6 +332,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
         }
 
         val isBodyweightExercise = currentExerciseName?.isBodyweightExercise ?: false
+        val isBWLiftMode = bwLiftCheckbox.isChecked && isBodyweightExercise
 
         lifecycleScope.launch {
             val dataPoints = withContext(Dispatchers.IO) {
@@ -351,13 +363,19 @@ class ExerciseProgressActivity : AppCompatActivity() {
                             displayWeight
                         }
                         val estimated1RM = calculate1RM(totalWeight, point.reps)
-                        val bwPercent = (estimated1RM / point.bodyweight) * 100
 
-                        actualWeightEntries.add(Entry(index.toFloat(), (totalWeight / point.bodyweight) * 100))
-                        estimated1RMEntries.add(Entry(index.toFloat(), bwPercent))
+                        // When BW Lift is checked, show added weight as % of BW
+                        if (isBWLiftMode) {
+                            actualWeightEntries.add(Entry(index.toFloat(), (displayWeight / point.bodyweight) * 100))
+                            val added1RM = estimated1RM - point.bodyweight
+                            estimated1RMEntries.add(Entry(index.toFloat(), (added1RM / point.bodyweight) * 100))
+                        } else {
+                            actualWeightEntries.add(Entry(index.toFloat(), (totalWeight / point.bodyweight) * 100))
+                            estimated1RMEntries.add(Entry(index.toFloat(), (estimated1RM / point.bodyweight) * 100))
+                        }
                     }
                 } else {
-                    // 1RM View - show absolute values in lbs
+                    // Weight View - show absolute values in lbs
                     val displayWeight = point.displayWeight
                     val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
                         point.bodyweight + displayWeight
@@ -365,16 +383,36 @@ class ExerciseProgressActivity : AppCompatActivity() {
                         displayWeight
                     }
 
-                    actualWeightEntries.add(Entry(index.toFloat(), totalWeight))
-                    val estimated1RM = calculate1RM(totalWeight, point.reps)
-                    estimated1RMEntries.add(Entry(index.toFloat(), estimated1RM))
+                    // When BW Lift is checked, show only added weight (zero baseline = bodyweight)
+                    if (isBWLiftMode) {
+                        actualWeightEntries.add(Entry(index.toFloat(), displayWeight))
+                        val estimated1RM = calculate1RM(totalWeight, point.reps)
+                        val added1RM = if (point.bodyweight != null) estimated1RM - point.bodyweight else estimated1RM
+                        estimated1RMEntries.add(Entry(index.toFloat(), added1RM))
+                    } else {
+                        actualWeightEntries.add(Entry(index.toFloat(), totalWeight))
+                        val estimated1RM = calculate1RM(totalWeight, point.reps)
+                        estimated1RMEntries.add(Entry(index.toFloat(), estimated1RM))
+                    }
                 }
             }
 
-            // Create datasets
-            val yAxisLabel = if (isBodyweightPercentView) "% BW" else "lbs"
+            // Create datasets with dynamic labels
+            val actualWeightLabel = when {
+                isBWLiftMode && isBodyweightPercentView -> "Added Weight (% BW)"
+                isBWLiftMode -> "Added Weight"
+                isBodyweightPercentView -> "Actual Weight (% BW)"
+                else -> "Actual Weight"
+            }
 
-            val actualDataSet = LineDataSet(actualWeightEntries, "Actual Weight").apply {
+            val estimated1RMLabel = when {
+                isBWLiftMode && isBodyweightPercentView -> "Added 1RM (% BW)"
+                isBWLiftMode -> "Added 1RM"
+                isBodyweightPercentView -> "Estimated 1RM (% BW)"
+                else -> "Estimated 1RM"
+            }
+
+            val actualDataSet = LineDataSet(actualWeightEntries, actualWeightLabel).apply {
                 color = Color.parseColor("#2196F3") // Blue
                 setCircleColor(Color.parseColor("#2196F3"))
                 lineWidth = 2f
@@ -388,7 +426,12 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 // Custom formatter to show reps instead of weight
                 valueFormatter = object : ValueFormatter() {
                     override fun getFormattedValue(value: Float): String {
-                        val entry = actualWeightEntries.find { it.y == value }
+                        // This gets called for each point, but we need to use x-index
+                        // We'll use getPointLabel which has access to the Entry
+                        return ""
+                    }
+
+                    override fun getPointLabel(entry: Entry?): String {
                         if (entry != null) {
                             val index = entry.x.toInt()
                             if (index >= 0 && index < dataPoints.size) {
@@ -400,7 +443,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 }
             }
 
-            val estimated1RMDataSet = LineDataSet(estimated1RMEntries, "Estimated 1RM").apply {
+            val estimated1RMDataSet = LineDataSet(estimated1RMEntries, estimated1RMLabel).apply {
                 color = Color.parseColor("#FF9800") // Orange
                 setCircleColor(Color.parseColor("#FF9800"))
                 lineWidth = 2f
@@ -430,8 +473,11 @@ class ExerciseProgressActivity : AppCompatActivity() {
             val lineData = LineData(dataSets)
             chart.data = lineData
 
-            // Update Y-axis label
-            chart.axisLeft.setDrawLabels(true)
+            // Update Y-axis (zero baseline shifts when BW Lift is checked - 0 = bodyweight only)
+            chart.axisLeft.apply {
+                setDrawLabels(true)
+                axisMinimum = 0f  // Zero baseline
+            }
 
             // Format X-axis with dates
             chart.xAxis.valueFormatter = object : ValueFormatter() {
@@ -448,10 +494,11 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
             chart.invalidate()
 
-            // Update stats
-            updateStats(dataPoints, isBodyweightExercise)
+            // Update stats with BW Lift mode
+            updateStats(dataPoints, isBodyweightExercise, isBWLiftMode)
         }
     }
+
 
     private suspend fun loadExerciseData(
         exerciseName: String,
@@ -551,7 +598,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
         )
     }
 
-    private fun updateStats(dataPoints: List<DataPoint>, isBodyweightExercise: Boolean) {
+    private fun updateStats(dataPoints: List<DataPoint>, isBodyweightExercise: Boolean, isBWLiftMode: Boolean = false) {
         if (dataPoints.isEmpty()) return
 
         // Calculate 1RMs for all points
@@ -566,11 +613,22 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
         // Max 1RM
         val max1RM = oneRMs.maxOrNull() ?: 0f
-        maxOneRmValueText.text = if (isBodyweightPercentView && dataPoints.firstOrNull()?.bodyweight != null) {
-            val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
-            "%.1f%% BW".format((max1RM / avgBW) * 100)
-        } else {
-            "%.1f lbs".format(max1RM)
+        maxOneRmValueText.text = when {
+            isBWLiftMode && isBodyweightPercentView && dataPoints.firstOrNull()?.bodyweight != null -> {
+                val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
+                val added1RM = max1RM - avgBW
+                "%.1f%% BW".format((added1RM / avgBW) * 100)
+            }
+            isBWLiftMode && dataPoints.firstOrNull()?.bodyweight != null -> {
+                val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
+                val added1RM = max1RM - avgBW
+                "%.1f lbs".format(added1RM)
+            }
+            isBodyweightPercentView && dataPoints.firstOrNull()?.bodyweight != null -> {
+                val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
+                "%.1f%% BW".format((max1RM / avgBW) * 100)
+            }
+            else -> "%.1f lbs".format(max1RM)
         }
 
         // PR - find the point with highest 1RM
@@ -582,7 +640,14 @@ class ExerciseProgressActivity : AppCompatActivity() {
             } else {
                 prPoint.displayWeight
             }
-            prValueText.text = String.format("%d @ %.1f lbs", prPoint.reps, totalWeight)
+
+            // In BW Lift mode, show added weight only
+            val displayWeight = if (isBWLiftMode && prPoint.bodyweight != null) {
+                prPoint.displayWeight
+            } else {
+                totalWeight
+            }
+            prValueText.text = String.format("%d @ %.1f lbs", prPoint.reps, displayWeight)
         } else {
             prValueText.text = "-"
         }

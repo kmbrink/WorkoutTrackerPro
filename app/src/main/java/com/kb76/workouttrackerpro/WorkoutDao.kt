@@ -445,6 +445,20 @@ interface WorkoutDao {
     """)
     suspend fun getBodyweightData(startDate: Long, endDate: Long): List<BodyweightDataPoint>
 
+    /**
+     * Gets the most recent bodyweight value from any workout.
+     * Returns null if no bodyweight has been recorded yet.
+     * Used to auto-fill bodyweight when creating new workouts.
+     */
+    @Query("""
+        SELECT bodyweight 
+        FROM workouts 
+        WHERE bodyweight IS NOT NULL 
+        ORDER BY date DESC 
+        LIMIT 1
+    """)
+    suspend fun getMostRecentBodyweight(): Float?
+
     data class BodyweightDataPoint(
         val date: Long,
         val bodyweight: Float
