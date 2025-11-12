@@ -92,21 +92,43 @@ class WorkoutAdapter(private val onWorkoutClick: (Workout) -> Unit) :
             return "$exerciseCount $exerciseWord, $totalSets $setWord"
         }
 
-        private fun buildExpandedSummary(exercises: List<ExerciseWithSets>): String {
-            return exercises.joinToString("\n") { exerciseWithSets ->
+        private fun buildExpandedSummary(exercises: List<ExerciseWithSets>): android.text.SpannableStringBuilder {
+            val builder = android.text.SpannableStringBuilder()
+
+            exercises.forEachIndexed { index, exerciseWithSets ->
+                if (index > 0) builder.append("\n")
+
                 val name = exerciseWithSets.exercise.exerciseName
                 // Filter out warm-up sets
                 val nonWarmupSets = exerciseWithSets.sets.filter { it.setType != "warmup" }
 
                 if (nonWarmupSets.isEmpty()) {
-                    "$name: (no working sets)"
+                    val start = builder.length
+                    builder.append("$name:")
+                    builder.setSpan(
+                        android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        start,
+                        builder.length,
+                        android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    builder.append(" (no working sets)")
                 } else {
+                    val start = builder.length
+                    builder.append("$name:")
+                    builder.setSpan(
+                        android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        start,
+                        builder.length,
+                        android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
                     val setBadges = nonWarmupSets.joinToString(", ") { set ->
                         formatSetWithBadge(set)
                     }
-                    "$name: $setBadges"
+                    builder.append(" $setBadges")
                 }
             }
+
+            return builder
         }
 
         private fun formatSetWithBadge(set: ExerciseSet): String {

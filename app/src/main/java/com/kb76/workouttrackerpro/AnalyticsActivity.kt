@@ -28,6 +28,9 @@ class AnalyticsActivity : AppCompatActivity() {
     private var trendsTimePeriod = 0
     private var trendsMinReps = 8
 
+    // Auto-navigate to specific exercise if passed from intent
+    private var autoOpenExerciseName: String? = null
+
     // Body parts/category view state
     private var showByCategory = false  // false = body parts, true = categories
     private var isStatsExpanded = false  // false = show top 5, true = show all
@@ -40,6 +43,9 @@ class AnalyticsActivity : AppCompatActivity() {
         supportActionBar?.setDisplayShowHomeEnabled(true)
 
         db = WorkoutDatabase.getDatabase(this, lifecycleScope)
+
+        // Check if we should auto-navigate to a specific exercise
+        autoOpenExerciseName = intent.getStringExtra("EXERCISE_NAME")
 
         loadTimeline()
 
@@ -656,6 +662,27 @@ class AnalyticsActivity : AppCompatActivity() {
 
         trends.forEach { trend ->
             displayTrendCard(container, trend)
+        }
+
+        // Auto-open chart for specific exercise if requested
+        if (autoOpenExerciseName != null) {
+            val matchingTrend = trends.find { it.exerciseName == autoOpenExerciseName }
+            if (matchingTrend != null) {
+                // Clear the flag so it only auto-opens once
+                val exerciseName = autoOpenExerciseName
+                autoOpenExerciseName = null
+
+                // Open the chart
+                val intent = Intent(this, ExerciseProgressActivity::class.java)
+                intent.putExtra("EXERCISE_NAME", exerciseName)
+                intent.putExtra("MIN_REPS", trendsMinReps)
+                intent.putExtra("TIME_PERIOD", trendsTimePeriod)
+                startActivity(intent)
+            } else {
+                // Exercise not found in trends - show message
+                Toast.makeText(this, "Exercise '$autoOpenExerciseName' not found in current trends", Toast.LENGTH_SHORT).show()
+                autoOpenExerciseName = null
+            }
         }
     }
 

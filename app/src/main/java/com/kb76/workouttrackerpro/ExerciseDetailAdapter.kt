@@ -295,6 +295,18 @@ class ExerciseDetailAdapter(
             }
         }
 
+        /**
+         * Formats weight as integer (e.g., "135") if it's a whole number,
+         * otherwise shows decimal (e.g., "12.5")
+         */
+        private fun formatWeight(weight: Float): String {
+            return if (weight == weight.toInt().toFloat()) {
+                weight.toInt().toString()
+            } else {
+                weight.toString()
+            }
+        }
+
         private fun formatSetInfo(set: ExerciseSet): String {
             val setNumber = "Set ${set.setNumber}"
 
@@ -302,9 +314,9 @@ class ExerciseDetailAdapter(
                 "myoreps" -> {
                     // Format: "Set 1: 15, 4, 4, 3, 2 @ 135 lbs"
                     if (set.repsDetail.isNotEmpty()) {
-                        "$setNumber: ${set.reps}, ${set.repsDetail.replace(",", ", ")} @ ${set.weight} lbs"
+                        "$setNumber: ${set.reps}, ${set.repsDetail.replace(",", ", ")} @ ${formatWeight(set.weight)} lbs"
                     } else {
-                        "$setNumber: ${set.reps} @ ${set.weight} lbs"
+                        "$setNumber: ${set.reps} @ ${formatWeight(set.weight)} lbs"
                     }
                 }
                 "dropset" -> {
@@ -312,15 +324,18 @@ class ExerciseDetailAdapter(
                     if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
                         val weights = set.weightsDetail.split(",")
                         val reps = set.repsDetail.split(",")
-                        val drops = weights.zip(reps).joinToString(", ") { (w, r) -> "${r.trim()}@${w.trim()}" }
-                        "$setNumber: ${set.reps}@${set.weight}, $drops"
+                        val drops = weights.zip(reps).joinToString(", ") { (w, r) ->
+                            val weight = w.trim().toFloatOrNull() ?: 0f
+                            "${r.trim()}@${formatWeight(weight)}"
+                        }
+                        "$setNumber: ${set.reps}@${formatWeight(set.weight)}, $drops"
                     } else {
-                        "$setNumber: ${set.reps} @ ${set.weight} lbs"
+                        "$setNumber: ${set.reps} @ ${formatWeight(set.weight)} lbs"
                     }
                 }
                 else -> {
                     // Regular format: "Set 1: 15 @ 135 lbs"
-                    "$setNumber: ${set.reps} @ ${set.weight} lbs"
+                    "$setNumber: ${set.reps} @ ${formatWeight(set.weight)} lbs"
                 }
             }
         }

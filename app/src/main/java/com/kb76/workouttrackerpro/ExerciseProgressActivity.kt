@@ -180,8 +180,8 @@ class ExerciseProgressActivity : AppCompatActivity() {
             xAxis.apply {
                 position = XAxis.XAxisPosition.BOTTOM
                 setDrawGridLines(true)
-                granularity = 1f
                 textColor = Color.GRAY
+                // Granularity will be dynamic based on data
             }
 
             // Left Y-axis (weight in lbs OR bodyweight %)
@@ -237,7 +237,16 @@ class ExerciseProgressActivity : AppCompatActivity() {
                     // Load saved BW lift checkbox state for this exercise
                     val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
                     val savedCheckboxState = prefs.getBoolean("bw_lift_$currentExercise", false)
+
+                    // Temporarily remove listener to prevent double updateChart call
+                    bwLiftCheckbox.setOnCheckedChangeListener(null)
                     bwLiftCheckbox.isChecked = savedCheckboxState
+                    // Re-attach listener
+                    bwLiftCheckbox.setOnCheckedChangeListener { _, isChecked ->
+                        val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
+                        prefs.edit().putBoolean("bw_lift_$currentExercise", isChecked).apply()
+                        updateChart()
+                    }
 
                     // Load exercise name info
                     lifecycleScope.launch {
@@ -348,11 +357,18 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
             statsContainer.visibility = View.VISIBLE
 
+            // Get first date for X-axis scaling
+            val firstDate = dataPoints.first().date
+            val millisecondsPerDay = 24 * 60 * 60 * 1000L
+
             // Create chart entries based on view mode
             val actualWeightEntries = mutableListOf<Entry>()
             val estimated1RMEntries = mutableListOf<Entry>()
 
-            dataPoints.forEachIndexed { index, point ->
+            dataPoints.forEach { point ->
+                // Calculate X value as days since first workout (for proper date spacing)
+                val daysSinceFirst = ((point.date - firstDate).toFloat() / millisecondsPerDay)
+
                 if (isBodyweightPercentView) {
                     // BW% View - show as percentage of bodyweight
                     if (point.bodyweight != null && point.bodyweight > 0) {
@@ -366,12 +382,12 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
                         // When BW Lift is checked, show added weight as % of BW
                         if (isBWLiftMode) {
-                            actualWeightEntries.add(Entry(index.toFloat(), (displayWeight / point.bodyweight) * 100))
+                            actualWeightEntries.add(Entry(daysSinceFirst, (displayWeight / point.bodyweight) * 100))
                             val added1RM = estimated1RM - point.bodyweight
-                            estimated1RMEntries.add(Entry(index.toFloat(), (added1RM / point.bodyweight) * 100))
+                            estimated1RMEntries.add(Entry(daysSinceFirst, (added1RM / point.bodyweight) * 100))
                         } else {
-                            actualWeightEntries.add(Entry(index.toFloat(), (totalWeight / point.bodyweight) * 100))
-                            estimated1RMEntries.add(Entry(index.toFloat(), (estimated1RM / point.bodyweight) * 100))
+                            actualWeightEntries.add(Entry(daysSinceFirst, (totalWeight / point.bodyweight) * 100))
+                            estimated1RMEntries.add(Entry(daysSinceFirst, (estimated1RM / point.bodyweight) * 100))
                         }
                     }
                 } else {
@@ -385,14 +401,14 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
                     // When BW Lift is checked, show only added weight (zero baseline = bodyweight)
                     if (isBWLiftMode) {
-                        actualWeightEntries.add(Entry(index.toFloat(), displayWeight))
+                        actualWeightEntries.add(Entry(daysSinceFirst, displayWeight))
                         val estimated1RM = calculate1RM(totalWeight, point.reps)
                         val added1RM = if (point.bodyweight != null) estimated1RM - point.bodyweight else estimated1RM
-                        estimated1RMEntries.add(Entry(index.toFloat(), added1RM))
+                        estimated1RMEntries.add(Entry(daysSinceFirst, added1RM))
                     } else {
-                        actualWeightEntries.add(Entry(index.toFloat(), totalWeight))
+                        actualWeightEntries.add(Entry(daysSinceFirst, totalWeight))
                         val estimated1RM = calculate1RM(totalWeight, point.reps)
-                        estimated1RMEntries.add(Entry(index.toFloat(), estimated1RM))
+                        estimated1RMEntries.add(Entry(daysSinceFirst, estimated1RM))
                     }
                 }
             }
@@ -417,30 +433,34 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 setCircleColor(Color.parseColor("#2196F3"))
                 lineWidth = 2f
                 circleRadius = 5f
-                setDrawValues(true)
-                valueTextSize = 10f
-                valueTextColor = Color.parseColor("#2196F3")
+
+                // Show rep numbers only when there are 15 or fewer data points
+                if (dataPoints.size <= 15) {
+                    setDrawValues(true)
+                    valueTextSize = 10f
+                    valueTextColor = Color.parseColor("#2196F3")
+
+                    // Custom formatter to show reps instead of weight
+                    valueFormatter = object : ValueFormatter() {
+                        override fun getPointLabel(entry: Entry?): String {
+                            if (entry != null) {
+                                // Find matching data point by date (X value = days since first)
+                                val millisecondsPerDay = 24 * 60 * 60 * 1000L
+                                val targetDate = firstDate + (entry.x * millisecondsPerDay).toLong()
+                                val matchingPoint = dataPoints.find {
+                                    kotlin.math.abs(it.date - targetDate) < millisecondsPerDay / 2
+                                }
+                                return matchingPoint?.reps?.toString() ?: ""
+                            }
+                            return ""
+                        }
+                    }
+                } else {
+                    setDrawValues(false)
+                }
+
                 mode = LineDataSet.Mode.LINEAR
                 axisDependency = com.github.mikephil.charting.components.YAxis.AxisDependency.LEFT
-
-                // Custom formatter to show reps instead of weight
-                valueFormatter = object : ValueFormatter() {
-                    override fun getFormattedValue(value: Float): String {
-                        // This gets called for each point, but we need to use x-index
-                        // We'll use getPointLabel which has access to the Entry
-                        return ""
-                    }
-
-                    override fun getPointLabel(entry: Entry?): String {
-                        if (entry != null) {
-                            val index = entry.x.toInt()
-                            if (index >= 0 && index < dataPoints.size) {
-                                return "${dataPoints[index].reps}"
-                            }
-                        }
-                        return ""
-                    }
-                }
             }
 
             val estimated1RMDataSet = LineDataSet(estimated1RMEntries, estimated1RMLabel).apply {
@@ -479,17 +499,26 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 axisMinimum = 0f  // Zero baseline
             }
 
-            // Format X-axis with dates
+            // Format X-axis with dates - skip labels when there are too many points
             chart.xAxis.valueFormatter = object : ValueFormatter() {
                 private val dateFormat = SimpleDateFormat("MMM dd", Locale.getDefault())
+                private val millisecondsPerDay = 24 * 60 * 60 * 1000L
+
                 override fun getFormattedValue(value: Float): String {
-                    val index = value.toInt()
-                    return if (index >= 0 && index < dataPoints.size) {
-                        dateFormat.format(Date(dataPoints[index].date))
-                    } else {
-                        ""
-                    }
+                    // Convert days since first workout back to actual date
+                    val dateMillis = firstDate + (value * millisecondsPerDay).toLong()
+                    return dateFormat.format(Date(dateMillis))
                 }
+            }
+
+            // Smart label count - show fewer labels when there are many data points
+            chart.xAxis.apply {
+                setLabelCount(when {
+                    dataPoints.size <= 5 -> dataPoints.size
+                    dataPoints.size <= 10 -> 5
+                    dataPoints.size <= 20 -> 6
+                    else -> 8
+                }, false)
             }
 
             chart.invalidate()

@@ -51,27 +51,33 @@
             android:textColor="#666666"
             android:layout_marginBottom="4dp" />
 
-        <!-- Recent Activity -->
-        <TextView
-            android:id="@+id/activityText"
-            android:layout_width="wrap_content"
+        <!-- Recent Activity + View Chart (on same row) -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Last: Nov 1 · Every 3 days"
-            android:textSize="12sp"
-            android:textColor="#999999"
-            android:layout_marginBottom="8dp" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <!-- View Chart Button -->
-        <TextView
-            android:id="@+id/viewChartButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="View Progress Chart →"
-            android:textSize="14sp"
-            android:textColor="#2196F3"
-            android:textStyle="bold"
-            android:clickable="true"
-            android:focusable="true" />
+            <TextView
+                android:id="@+id/activityText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Last: Nov 1 · Every 3 days"
+                android:textSize="12sp"
+                android:textColor="#999999" />
+
+            <TextView
+                android:id="@+id/viewChartButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="View Chart →"
+                android:textSize="13sp"
+                android:textColor="#2196F3"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
     </LinearLayout>
 
 </androidx.cardview.widget.CardView>

@@ -134,6 +134,18 @@ class WorkoutDetailActivity : AppCompatActivity() {
         return true
     }
 
+    /**
+     * Formats weight as integer (e.g., "135") if it's a whole number,
+     * otherwise shows decimal (e.g., "12.5")
+     */
+    private fun formatWeight(weight: Float): String {
+        return if (weight == weight.toInt().toFloat()) {
+            weight.toInt().toString()
+        } else {
+            weight.toString()
+        }
+    }
+
     private fun loadExercises(scrollToBottom: Boolean = false) {
         lifecycleScope.launch {
             val exercises = withContext(Dispatchers.IO) {
@@ -360,24 +372,14 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 ?: db.workoutDao().getExerciseNameByName(exerciseName)?.defaultBodyParts
                 ?: ""
 
-            // Create new exercise
+            // Create new exercise with NO sets - user will add their own
             val newExercise = Exercise(
                 workoutId = workoutId,
                 exerciseName = exerciseName,
                 bodyParts = bodyParts,
                 comment = ""
             )
-            val exerciseId = db.workoutDao().insertExercise(newExercise)
-
-            // Create one blank set
-            val defaultSet = ExerciseSet(
-                exerciseId = exerciseId,
-                setNumber = 1,
-                reps = 10,
-                weight = 0f,
-                setType = "working"
-            )
-            db.workoutDao().insertSet(defaultSet)
+            db.workoutDao().insertExercise(newExercise)
 
             withContext(Dispatchers.Main) {
                 loadExercises(scrollToBottom = true)
@@ -509,7 +511,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
         val weightsDetailLabel = dialogView.findViewById<TextView>(R.id.weightsDetailLabel)
 
         repsInput.setText(set.reps.toString())
-        weightInput.setText(set.weight.toString())
+        weightInput.setText(formatWeight(set.weight))
         repsDetailInput.setText(set.repsDetail)
         weightsDetailInput.setText(set.weightsDetail)
 
@@ -662,13 +664,40 @@ class WorkoutDetailActivity : AppCompatActivity() {
             val items = history.map { (exercise, sets, date) ->
                 val dateStr = dateFormat.format(Date(date))
                 val setsSummary = sets.joinToString(", ") { set ->
-                    val hasSpecialDetails = when (set.setType) {
-                        "myoreps" -> set.repsDetail.isNotEmpty()
-                        "dropset" -> set.repsDetail.isNotEmpty() && set.weightsDetail.isNotEmpty()
-                        else -> false
+                    val badge = when (set.setType) {
+                        "working" -> "W"
+                        "myoreps" -> "M"
+                        "dropset" -> "D"
+                        "negative" -> "N"
+                        "partial" -> "P"
+                        "warmup" -> "WU"  // Warmup distinct from Working
+                        else -> "W"
                     }
-                    val asterisk = if (hasSpecialDetails) "*" else ""
-                    "${set.reps}@${set.weight.toInt()}$asterisk"
+
+                    when (set.setType) {
+                        "myoreps" -> {
+                            if (set.repsDetail.isNotEmpty()) {
+                                "$badge ${set.reps},${set.repsDetail.replace(",", ",")}@${set.weight.toInt()}"
+                            } else {
+                                "$badge ${set.reps}@${set.weight.toInt()}"
+                            }
+                        }
+                        "dropset" -> {
+                            if (set.weightsDetail.isNotEmpty() && set.repsDetail.isNotEmpty()) {
+                                val weights = set.weightsDetail.split(",")
+                                val reps = set.repsDetail.split(",")
+                                val drops = weights.zip(reps).joinToString(",") { (w, r) ->
+                                    "${r.trim()}@${w.trim().toDoubleOrNull()?.toInt() ?: w.trim()}"
+                                }
+                                "$badge ${set.reps}@${set.weight.toInt()},$drops"
+                            } else {
+                                "$badge ${set.reps}@${set.weight.toInt()}"
+                            }
+                        }
+                        else -> {
+                            "$badge ${set.reps}@${set.weight.toInt()}"
+                        }
+                    }
                 }
                 "$dateStr: $setsSummary"
             }.toTypedArray()
@@ -740,6 +769,12 @@ class WorkoutDetailActivity : AppCompatActivity() {
                             }
                         }
                     }
+                }
+                .setNeutralButton("📊 View Progress") { _, _ ->
+                    // Open analytics with this exercise pre-selected
+                    val intent = Intent(this@WorkoutDetailActivity, AnalyticsActivity::class.java)
+                    intent.putExtra("EXERCISE_NAME", exerciseName)
+                    startActivity(intent)
                 }
                 .setNegativeButton("Close", null)
                 .show()

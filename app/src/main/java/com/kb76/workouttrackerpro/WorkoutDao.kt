@@ -23,11 +23,19 @@ interface WorkoutDao {
     @Query("SELECT * FROM exercises WHERE workoutId = :workoutId")
     suspend fun getExercisesForWorkout(workoutId: Long): List<Exercise>
 
+    // Flow version for reactive UI updates
+    @Query("SELECT * FROM exercises WHERE workoutId = :workoutId")
+    fun observeExercisesForWorkout(workoutId: Long): Flow<List<Exercise>>
+
     @Query("SELECT * FROM exercises WHERE id = :exerciseId")
     suspend fun getExerciseById(exerciseId: Long): Exercise?
 
     @Query("SELECT * FROM exercise_sets WHERE exerciseId = :exerciseId ORDER BY setNumber")
     suspend fun getSetsForExercise(exerciseId: Long): List<ExerciseSet>
+
+    // Flow version for reactive UI updates
+    @Query("SELECT * FROM exercise_sets WHERE exerciseId = :exerciseId ORDER BY setNumber")
+    fun observeSetsForExercise(exerciseId: Long): Flow<List<ExerciseSet>>
 
     @Query("SELECT * FROM exercise_names ORDER BY fullName")
     fun getAllExerciseNames(): Flow<List<ExerciseName>>
