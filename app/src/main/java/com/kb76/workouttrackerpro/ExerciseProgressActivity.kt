@@ -681,36 +681,56 @@ class ExerciseProgressActivity : AppCompatActivity() {
             prValueText.text = "-"
         }
 
-        // Trend
+        // Trend - split data and compare averages (more robust to outliers)
         val trend = if (dataPoints.size >= 4) {
-            val recentPoints = dataPoints.takeLast(dataPoints.size / 2)
-            val olderPoints = dataPoints.take(dataPoints.size / 2)
+            val dateRangeDays = (dataPoints.last().date - dataPoints.first().date) / (1000 * 60 * 60 * 24)
 
-            val recentAvg = recentPoints.mapIndexed { i, point ->
-                val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
-                    point.bodyweight + point.displayWeight
-                } else {
-                    point.displayWeight
-                }
-                calculate1RM(totalWeight, point.reps)
-            }.average()
-
-            val olderAvg = olderPoints.mapIndexed { i, point ->
-                val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
-                    point.bodyweight + point.displayWeight
-                } else {
-                    point.displayWeight
-                }
-                calculate1RM(totalWeight, point.reps)
-            }.average()
-
-            val percentChange = ((recentAvg - olderAvg) / olderAvg * 100)
-            if (percentChange > 0) {
-                trendValueText.setTextColor(Color.parseColor("#4CAF50"))
-                "↑ %.1f%%".format(percentChange)
+            val (olderPoints, recentPoints) = if (dateRangeDays <= 10) {
+                // Short span (≤10 days) - use workout count split
+                val splitPoint = dataPoints.size / 2
+                Pair(
+                    dataPoints.take(splitPoint),
+                    dataPoints.drop(splitPoint)
+                )
             } else {
-                trendValueText.setTextColor(Color.parseColor("#F44336"))
-                "↓ %.1f%%".format(Math.abs(percentChange))
+                // Longer span (>10 days) - use time-based split to handle uneven frequency
+                val midpointDate = dataPoints.first().date + (dateRangeDays * 1000 * 60 * 60 * 24) / 2
+                Pair(
+                    dataPoints.filter { it.date <= midpointDate },
+                    dataPoints.filter { it.date > midpointDate }
+                )
+            }
+
+            // Calculate averages if both halves have data
+            if (olderPoints.isNotEmpty() && recentPoints.isNotEmpty()) {
+                val recentAvg = recentPoints.map { point ->
+                    val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
+                        point.bodyweight + point.displayWeight
+                    } else {
+                        point.displayWeight
+                    }
+                    calculate1RM(totalWeight, point.reps)
+                }.average()
+
+                val olderAvg = olderPoints.map { point ->
+                    val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
+                        point.bodyweight + point.displayWeight
+                    } else {
+                        point.displayWeight
+                    }
+                    calculate1RM(totalWeight, point.reps)
+                }.average()
+
+                val percentChange = ((recentAvg - olderAvg) / olderAvg * 100)
+                if (percentChange > 0) {
+                    trendValueText.setTextColor(Color.parseColor("#4CAF50"))
+                    "↑ %.1f%%".format(percentChange)
+                } else {
+                    trendValueText.setTextColor(Color.parseColor("#F44336"))
+                    "↓ %.1f%%".format(Math.abs(percentChange))
+                }
+            } else {
+                "Not enough data"
             }
         } else {
             "Not enough data"

@@ -50,7 +50,7 @@ class AnalyticsActivity : AppCompatActivity() {
         loadTimeline()
 
         val timePeriodSpinner = findViewById<Spinner>(R.id.timePeriodSpinner)
-        val periods = arrayOf("This Week", "This Month", "Last 90 Days")
+        val periods = arrayOf("Last 30 Days", "Last 90 Days", "Last 6 Months", "All Time")
         val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, periods)
         spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         timePeriodSpinner.adapter = spinnerAdapter
@@ -370,9 +370,10 @@ class AnalyticsActivity : AppCompatActivity() {
                 val endDate = calendar.timeInMillis
 
                 when (currentTimePeriod) {
-                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -7)
-                    1 -> calendar.add(Calendar.MONTH, -1)
-                    2 -> calendar.add(Calendar.DAY_OF_YEAR, -90)
+                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -30)    // Last 30 Days
+                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -90)    // Last 90 Days
+                    2 -> calendar.add(Calendar.MONTH, -6)           // Last 6 Months
+                    3 -> calendar.timeInMillis = 0                  // All Time
                 }
                 val startDate = calendar.timeInMillis
 
@@ -484,30 +485,10 @@ class AnalyticsActivity : AppCompatActivity() {
 
                 // Use currentTimePeriod to determine date range
                 when (currentTimePeriod) {
-                    0 -> {
-                        // This Week (Sunday to Saturday)
-                        calendar.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
-                        calendar.set(Calendar.HOUR_OF_DAY, 0)
-                        calendar.set(Calendar.MINUTE, 0)
-                        calendar.set(Calendar.SECOND, 0)
-                        calendar.set(Calendar.MILLISECOND, 0)
-                    }
-                    1 -> {
-                        // This Month
-                        calendar.set(Calendar.DAY_OF_MONTH, 1)
-                        calendar.set(Calendar.HOUR_OF_DAY, 0)
-                        calendar.set(Calendar.MINUTE, 0)
-                        calendar.set(Calendar.SECOND, 0)
-                        calendar.set(Calendar.MILLISECOND, 0)
-                    }
-                    2 -> {
-                        // Last 90 Days
-                        calendar.add(Calendar.DAY_OF_YEAR, -90)
-                        calendar.set(Calendar.HOUR_OF_DAY, 0)
-                        calendar.set(Calendar.MINUTE, 0)
-                        calendar.set(Calendar.SECOND, 0)
-                        calendar.set(Calendar.MILLISECOND, 0)
-                    }
+                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -30)    // Last 30 Days
+                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -90)    // Last 90 Days
+                    2 -> calendar.add(Calendar.MONTH, -6)           // Last 6 Months
+                    3 -> calendar.timeInMillis = 0                  // All Time
                 }
                 val startDate = calendar.timeInMillis
 
@@ -546,9 +527,10 @@ class AnalyticsActivity : AppCompatActivity() {
                 val endDate = calendar.timeInMillis
 
                 when (trendsTimePeriod) {
-                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -7)
-                    1 -> calendar.add(Calendar.MONTH, -1)
-                    2 -> calendar.add(Calendar.DAY_OF_YEAR, -90)
+                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -30)    // Last 30 Days
+                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -90)    // Last 90 Days
+                    2 -> calendar.add(Calendar.MONTH, -6)           // Last 6 Months
+                    3 -> calendar.timeInMillis = 0                  // All Time
                 }
                 val startDate = calendar.timeInMillis
 
@@ -593,10 +575,52 @@ class AnalyticsActivity : AppCompatActivity() {
                     if (exerciseWorkouts.isNotEmpty()) {
                         exerciseWorkouts.sortBy { it.date }
 
+                        // Calculate 1RM for each workout
+                        val oneRMs = exerciseWorkouts.map { workout ->
+                            calculate1RM(workout.weight, workout.reps)
+                        }
+
+                        // Use split-average method for trend (more robust to outliers)
+                        val percentChange = if (exerciseWorkouts.size >= 4) {
+                            val dateRangeDays = (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
+
+                            val (olderWorkouts, recentWorkouts) = if (dateRangeDays <= 10) {
+                                // Short span (≤10 days) - use workout count split
+                                val splitPoint = exerciseWorkouts.size / 2
+                                Pair(
+                                    exerciseWorkouts.take(splitPoint),
+                                    exerciseWorkouts.drop(splitPoint)
+                                )
+                            } else {
+                                // Longer span (>10 days) - use time-based split to handle uneven frequency
+                                val midpointDate = exerciseWorkouts.first().date + (dateRangeDays * 1000 * 60 * 60 * 24) / 2
+                                Pair(
+                                    exerciseWorkouts.filter { it.date <= midpointDate },
+                                    exerciseWorkouts.filter { it.date > midpointDate }
+                                )
+                            }
+
+                            // Calculate averages if both halves have data
+                            if (olderWorkouts.isNotEmpty() && recentWorkouts.isNotEmpty()) {
+                                val recentAvg = recentWorkouts.map { calculate1RM(it.weight, it.reps) }.average().toFloat()
+                                val olderAvg = olderWorkouts.map { calculate1RM(it.weight, it.reps) }.average().toFloat()
+                                if (olderAvg > 0) ((recentAvg - olderAvg) / olderAvg * 100) else 0f
+                            } else {
+                                // Fallback if split resulted in empty half
+                                val firstWeight = exerciseWorkouts.first().weight
+                                val lastWeight = exerciseWorkouts.last().weight
+                                if (firstWeight > 0) ((lastWeight - firstWeight) / firstWeight * 100) else 0f
+                            }
+                        } else {
+                            // Fallback to first-to-last for small datasets
+                            val firstWeight = exerciseWorkouts.first().weight
+                            val lastWeight = exerciseWorkouts.last().weight
+                            if (firstWeight > 0) ((lastWeight - firstWeight) / firstWeight * 100) else 0f
+                        }
+
                         val firstWeight = exerciseWorkouts.first().weight
                         val lastWeight = exerciseWorkouts.last().weight
                         val weightChange = lastWeight - firstWeight
-                        val percentChange = if (firstWeight > 0) (weightChange / firstWeight * 100) else 0f
 
                         val allTimeBest = db.workoutDao().getMaxWeightInRange(
                             exercise.exerciseName,
@@ -808,6 +832,12 @@ class AnalyticsActivity : AppCompatActivity() {
         val reps: Int,
         val bodyParts: String
     )
+
+    // Calculate estimated 1RM using Epley formula
+    private fun calculate1RM(weight: Float, reps: Int): Float {
+        if (reps == 1) return weight
+        return weight * (1 + reps / 30f)
+    }
 
     private fun showVolumeExplanation() {
         AlertDialog.Builder(this)

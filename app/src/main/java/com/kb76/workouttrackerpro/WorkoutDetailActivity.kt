@@ -479,24 +479,74 @@ class WorkoutDetailActivity : AppCompatActivity() {
             val lastSet = sets.maxByOrNull { it.setNumber }
             val newSetNumber = (lastSet?.setNumber ?: 0) + 1
 
-            // Default values from last set
-            val defaultReps = lastSet?.reps ?: 10
-            val defaultWeight = lastSet?.weight ?: 0f
-            val defaultSetType = lastSet?.setType ?: "working"
+            withContext(Dispatchers.Main) {
+                // Open edit dialog for the new set
+                val dialogView = layoutInflater.inflate(R.layout.dialog_edit_set, null)
 
-            val newSet = ExerciseSet(
-                exerciseId = exerciseId,
-                setNumber = newSetNumber,
-                reps = defaultReps,
-                weight = defaultWeight,
-                setType = defaultSetType
-            )
+                val repsInput = dialogView.findViewById<EditText>(R.id.repsInput)
+                val weightInput = dialogView.findViewById<EditText>(R.id.weightInput)
+                val repsDetailInput = dialogView.findViewById<EditText>(R.id.repsDetailInput)
+                val weightsDetailInput = dialogView.findViewById<EditText>(R.id.weightsDetailInput)
+                val repsDetailLabel = dialogView.findViewById<TextView>(R.id.repsDetailLabel)
+                val weightsDetailLabel = dialogView.findViewById<TextView>(R.id.weightsDetailLabel)
 
-            withContext(Dispatchers.IO) {
-                db.workoutDao().insertSet(newSet)
+                // Pre-fill with last set values if it exists
+                if (lastSet != null) {
+                    repsInput.setText(lastSet.reps.toString())
+                    weightInput.setText(formatWeight(lastSet.weight))
+                    repsDetailInput.setText(lastSet.repsDetail)
+                    weightsDetailInput.setText(lastSet.weightsDetail)
+                } else {
+                    // First set: show 0 in both fields
+                    repsInput.setText("0")
+                    weightInput.setText("0")
+                }
+
+                // Hide detail fields initially (they'll show based on set type cycling)
+                repsDetailLabel.visibility = View.GONE
+                repsDetailInput.visibility = View.GONE
+                weightsDetailLabel.visibility = View.GONE
+                weightsDetailInput.visibility = View.GONE
+
+                val dialog = AlertDialog.Builder(this@WorkoutDetailActivity)
+                    .setTitle("Add Set")
+                    .setView(dialogView)
+                    .setPositiveButton("Save") { _, _ ->
+                        val reps = repsInput.text.toString().toIntOrNull() ?: 0
+                        val weight = weightInput.text.toString().toFloatOrNull() ?: 0f
+                        val repsDetail = repsDetailInput.text.toString()
+                        val weightsDetail = weightsDetailInput.text.toString()
+                        val setType = lastSet?.setType ?: "working"
+
+                        val newSet = ExerciseSet(
+                            exerciseId = exerciseId,
+                            setNumber = newSetNumber,
+                            reps = reps,
+                            weight = weight,
+                            setType = setType,
+                            repsDetail = repsDetail,
+                            weightsDetail = weightsDetail
+                        )
+
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            db.workoutDao().insertSet(newSet)
+                            withContext(Dispatchers.Main) {
+                                loadExercises()
+                            }
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .create()
+
+                dialog.show()
+
+                // Auto-focus on reps input
+                repsInput.requestFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                repsInput.postDelayed({
+                    imm.showSoftInput(repsInput, InputMethodManager.SHOW_IMPLICIT)
+                }, 100)
             }
-
-            loadExercises()
         }
     }
 
