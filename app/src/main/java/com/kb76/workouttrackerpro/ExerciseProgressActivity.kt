@@ -19,11 +19,14 @@ import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
 import com.github.mikephil.charting.formatter.ValueFormatter
+import com.github.mikephil.charting.listener.OnChartValueSelectedListener
+import com.github.mikephil.charting.highlight.Highlight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
+import android.content.Intent
 
 class ExerciseProgressActivity : AppCompatActivity() {
 
@@ -521,6 +524,31 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 }, false)
             }
 
+            // Add click listener to navigate to workout
+            chart.setOnChartValueSelectedListener(object : OnChartValueSelectedListener {
+                override fun onValueSelected(e: Entry?, h: Highlight?) {
+                    if (e != null) {
+                        // Find matching data point by date (X value = days since first)
+                        val millisecondsPerDay = 24 * 60 * 60 * 1000L
+                        val targetDate = firstDate + (e.x * millisecondsPerDay).toLong()
+                        val matchingPoint = dataPoints.find {
+                            kotlin.math.abs(it.date - targetDate) < millisecondsPerDay / 2
+                        }
+
+                        if (matchingPoint != null && matchingPoint.workoutId != -1L) {
+                            // Navigate to the workout
+                            val intent = Intent(this@ExerciseProgressActivity, WorkoutDetailActivity::class.java)
+                            intent.putExtra("WORKOUT_ID", matchingPoint.workoutId)
+                            startActivity(intent)
+                        }
+                    }
+                }
+
+                override fun onNothingSelected() {
+                    // Do nothing
+                }
+            })
+
             chart.invalidate()
 
             // Update stats with BW Lift mode
@@ -557,14 +585,17 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 val sets = db.workoutDao().getSetsForExercise(matchingExercise.id)
                 val bestSet = sets
                     .filter { set ->
-                        if (maxReps != null) {
-                            set.reps >= minReps && set.reps <= maxReps
-                        } else {
-                            set.reps >= minReps
-                        }
+                        // Only include working, myoreps, and dropset (exclude warmup, partial, negative)
+                        (set.setType == "working" || set.setType == "myoreps" || set.setType == "dropset") &&
+                                // Filter by rep range
+                                if (maxReps != null) {
+                                    set.reps >= minReps && set.reps <= maxReps
+                                } else {
+                                    set.reps >= minReps
+                                }
                     }
                     .maxByOrNull { set ->
-                        // For bodyweight exercises, calculate 1RM with bodyweight included for comparison
+                        // Calculate 1RM for THIS specific set's weight and reps
                         val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
                             workout.bodyweight + set.weight
                         } else {
@@ -579,7 +610,9 @@ class ExerciseProgressActivity : AppCompatActivity() {
                         date = workout.date,
                         displayWeight = bestSet.weight,  // Added weight only
                         reps = bestSet.reps,
-                        bodyweight = workout.bodyweight  // May be null
+                        bodyweight = workout.bodyweight,  // May be null
+                        workoutId = workout.id,
+                        setId = bestSet.id
                     ))
                 }
             }
@@ -782,6 +815,8 @@ class ExerciseProgressActivity : AppCompatActivity() {
         val date: Long,
         val displayWeight: Float,  // For bodyweight exercises, this is ONLY the added weight
         val reps: Int,
-        val bodyweight: Float? = null  // User's bodyweight on this date (may be null)
+        val bodyweight: Float? = null,  // User's bodyweight on this date (may be null)
+        val workoutId: Long = -1,  // ID of the workout
+        val setId: Long = -1  // ID of the specific set
     )
 }
