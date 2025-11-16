@@ -19,6 +19,6 @@ data class Exercise(
     val workoutId: Long,
     val exerciseName: String,
     val bodyParts: String, // Comma-separated
-    val comment: String = ""
+    val comment: String = "",
+    val order: Int = 0  // NEW: For drag-and-drop ordering
 )
-

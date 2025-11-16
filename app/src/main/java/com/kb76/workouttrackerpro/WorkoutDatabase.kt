@@ -11,7 +11,7 @@ import androidx.room.migration.Migration
 
 @Database(
     entities = [Workout::class, Exercise::class, ExerciseSet::class, ExerciseName::class, ExerciseBodyPart::class, BodyPart::class],
-    version = 8,  // UPDATED VERSION FOR BODYWEIGHT EXERCISE FLAG
+    version = 9,  // UPDATED VERSION FOR EXERCISE ORDER (DRAG-AND-DROP)
     exportSchema = false
 )
 abstract class WorkoutDatabase : RoomDatabase() {
@@ -88,7 +88,7 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
-        // NEW MIGRATION FOR BODYWEIGHT
+        // MIGRATION FOR BODYWEIGHT
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 // Add bodyweight column to workouts table
@@ -119,6 +119,16 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        // NEW: MIGRATION FOR EXERCISE ORDER (DRAG-AND-DROP)
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Add order column to exercises table for drag-and-drop reordering
+                database.execSQL(
+                    "ALTER TABLE exercises ADD COLUMN `order` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope): WorkoutDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -126,7 +136,7 @@ abstract class WorkoutDatabase : RoomDatabase() {
                     WorkoutDatabase::class.java,
                     "workout_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .addCallback(WorkoutDatabaseCallback(scope))
                     .build()
 

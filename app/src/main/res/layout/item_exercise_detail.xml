@@ -14,12 +14,24 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Header with exercise name, body parts, and minimize button -->
+        <!-- Header with drag handle, exercise name, body parts, and minimize button -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical">
+
+            <!-- NEW: Drag handle icon -->
+            <TextView
+                android:id="@+id/dragHandle"
+                android:layout_width="24dp"
+                android:layout_height="wrap_content"
+                android:text="☰"
+                android:textSize="20sp"
+                android:textColor="#999999"
+                android:gravity="center"
+                android:layout_marginEnd="8dp"
+                android:paddingVertical="4dp" />
 
             <LinearLayout
                 android:layout_width="0dp"

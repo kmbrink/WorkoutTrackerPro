@@ -3,6 +3,7 @@ package com.kb76.workouttrackerpro
 import android.graphics.Color
 import android.text.InputType
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -10,6 +11,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 
 class ExerciseDetailAdapter(
@@ -22,11 +24,15 @@ class ExerciseDetailAdapter(
     private val onViewHistory: (String) -> Unit,
     private val onDeleteExercise: (Exercise) -> Unit,
     private val onCycleSetType: (ExerciseSet, String) -> Unit,
-    private val onSaveSetComment: (ExerciseSet, String) -> Unit
+    private val onSaveSetComment: (ExerciseSet, String) -> Unit,
+    private val onReorderExercises: (List<Exercise>) -> Unit  // NEW: Callback for reordering
 ) : RecyclerView.Adapter<ExerciseDetailAdapter.ViewHolder>() {
 
     private var exercises = listOf<ExerciseWithSets>()
     private val collapsedStates = mutableMapOf<Long, Boolean>() // Track collapsed state by exercise ID
+
+    // NEW: ItemTouchHelper for drag and drop
+    private var itemTouchHelper: ItemTouchHelper? = null
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context)
@@ -45,6 +51,60 @@ class ExerciseDetailAdapter(
         notifyDataSetChanged()
     }
 
+    // NEW: Attach ItemTouchHelper to RecyclerView
+    fun attachItemTouchHelper(recyclerView: RecyclerView) {
+        if (!isEditable) return
+
+        val callback = object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,  // Drag directions
+            0  // No swipe
+        ) {
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val fromPosition = viewHolder.adapterPosition
+                val toPosition = target.adapterPosition
+
+                // Swap items in the list
+                val mutableList = exercises.toMutableList()
+                val movedItem = mutableList.removeAt(fromPosition)
+                mutableList.add(toPosition, movedItem)
+                exercises = mutableList
+
+                // Notify adapter
+                notifyItemMoved(fromPosition, toPosition)
+
+                return true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                // Not used
+            }
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+
+                // Update order values in exercises and save to database
+                val updatedExercises = exercises.mapIndexed { index, exerciseWithSets ->
+                    exerciseWithSets.exercise.copy(order = index)
+                }
+
+                // Callback to save new order
+                onReorderExercises(updatedExercises)
+            }
+
+            override fun isLongPressDragEnabled(): Boolean {
+                // We'll handle drag start manually via drag handle
+                return false
+            }
+        }
+
+        itemTouchHelper = ItemTouchHelper(callback)
+        itemTouchHelper?.attachToRecyclerView(recyclerView)
+    }
+
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val exerciseNameText: TextView = itemView.findViewById(R.id.exerciseNameText)
         private val bodyPartsText: TextView = itemView.findViewById(R.id.bodyPartsText)
@@ -56,10 +116,24 @@ class ExerciseDetailAdapter(
         private val commentText: TextView = itemView.findViewById(R.id.commentText)
         private val minimizeButton: Button = itemView.findViewById(R.id.minimizeButton)
         private val buttonsContainer: LinearLayout = itemView.findViewById(R.id.buttonsContainer)
+        private val dragHandle: TextView = itemView.findViewById(R.id.dragHandle)  // NEW
 
         fun bind(exerciseWithSets: ExerciseWithSets) {
             val exercise = exerciseWithSets.exercise
             exerciseNameText.text = exercise.exerciseName
+
+            // NEW: Set up drag handle
+            if (isEditable) {
+                dragHandle.visibility = View.VISIBLE
+                dragHandle.setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        itemTouchHelper?.startDrag(this)
+                    }
+                    false
+                }
+            } else {
+                dragHandle.visibility = View.GONE
+            }
 
             // Handle minimize button
             val isCollapsed = collapsedStates[exercise.id] ?: false
@@ -176,11 +250,12 @@ class ExerciseDetailAdapter(
                         addNoteText.setOnClickListener {
                             showEditSetCommentDialog(set)
                         }
+
                         setCommentText.setOnClickListener {
                             showEditSetCommentDialog(set)
                         }
 
-                        // Click badge to cycle set type
+                        // Click on badge to cycle set type
                         setTypeBadge.setOnClickListener {
                             cycleSetType(set)
                         }
@@ -190,12 +265,7 @@ class ExerciseDetailAdapter(
                 }
             }
 
-            // Button visibility and listeners
             if (isEditable) {
-                addSetButton.visibility = View.VISIBLE
-                commentButton.visibility = View.VISIBLE
-                deleteExerciseButton.visibility = View.VISIBLE
-                historyButton.visibility = View.VISIBLE
                 addSetButton.setOnClickListener { onAddSet(exercise.id) }
                 commentButton.setOnClickListener { onAddComment(exercise) }
                 deleteExerciseButton.setOnClickListener { onDeleteExercise(exercise) }

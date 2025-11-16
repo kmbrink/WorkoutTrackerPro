@@ -106,11 +106,18 @@ class WorkoutDetailActivity : AppCompatActivity() {
                         loadExercises()
                     }
                 }
+            },
+            onReorderExercises = { exercises ->  // NEW: Handle reordering
+                lifecycleScope.launch(Dispatchers.IO) {
+                    db.workoutDao().updateExercises(exercises)
+                }
             }
         )
         recyclerView.adapter = adapter
         recyclerView.layoutManager = LinearLayoutManager(this)
+        adapter.attachItemTouchHelper(recyclerView)  // NEW: Enable drag and drop
 
+        ensureExerciseOrder()  // NEW: Ensure old data has order values
         loadExercises()
 
         // Always show add exercise button
@@ -132,6 +139,28 @@ class WorkoutDetailActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean {
         onBackPressed()
         return true
+    }
+
+    /**
+     * One-time migration: Assign order values to exercises that don't have them.
+     * This ensures exercises added before the order field was added get proper ordering.
+     * Called once when viewing a workout.
+     */
+    private fun ensureExerciseOrder() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val exercises = db.workoutDao().getExercisesForWorkout(workoutId)
+
+            // Check if any exercise has order = 0 (default for old data)
+            val needsMigration = exercises.any { it.order == 0 }
+
+            if (needsMigration && exercises.isNotEmpty()) {
+                // Assign sequential order based on current ID order
+                val updatedExercises = exercises.mapIndexed { index, exercise ->
+                    exercise.copy(order = index)
+                }
+                db.workoutDao().updateExercises(updatedExercises)
+            }
+        }
     }
 
     /**

@@ -20,11 +20,11 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts ORDER BY date DESC")
     fun getAllWorkouts(): Flow<List<Workout>>
 
-    @Query("SELECT * FROM exercises WHERE workoutId = :workoutId")
+    @Query("SELECT * FROM exercises WHERE workoutId = :workoutId ORDER BY `order`, id")
     suspend fun getExercisesForWorkout(workoutId: Long): List<Exercise>
 
     // Flow version for reactive UI updates
-    @Query("SELECT * FROM exercises WHERE workoutId = :workoutId")
+    @Query("SELECT * FROM exercises WHERE workoutId = :workoutId ORDER BY `order`, id")
     fun observeExercisesForWorkout(workoutId: Long): Flow<List<Exercise>>
 
     @Query("SELECT * FROM exercises WHERE id = :exerciseId")
@@ -54,6 +54,10 @@ interface WorkoutDao {
 
     @Update
     suspend fun updateWorkout(workout: Workout)
+
+    // NEW: Bulk update exercises (for drag-and-drop reordering)
+    @Update
+    suspend fun updateExercises(exercises: List<Exercise>)
 
     @Delete
     suspend fun deleteExercise(exercise: Exercise)
@@ -232,12 +236,11 @@ interface WorkoutDao {
         GROUP BY e.exerciseName
         ORDER BY e.exerciseName
     """)
-    suspend fun getExerciseProgressionSummary(startDate: Long, endDate: Long): List<ExerciseProgressionSummary>
+    suspend fun getExerciseProgressionSummaries(startDate: Long, endDate: Long): List<ExerciseProgressionSummary>
 
     // Get max weight for an exercise on a specific date
     @Query("""
-        SELECT MAX(es.weight)
-        FROM exercise_sets es
+        SELECT MAX(es.weight) FROM exercise_sets es
         INNER JOIN exercises e ON es.exerciseId = e.id
         INNER JOIN workouts w ON e.workoutId = w.id
         WHERE e.exerciseName = :exerciseName AND w.date = :date
@@ -411,7 +414,7 @@ interface WorkoutDao {
         SELECT DISTINCT exerciseName
         FROM exercises
         WHERE workoutId = :workoutId
-        ORDER BY id
+        ORDER BY `order`, id
     """)
     suspend fun getExerciseNamesFromWorkout(workoutId: Long): List<String>
 
