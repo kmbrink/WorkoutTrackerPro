@@ -2,12 +2,6 @@ package com.kb76.workouttrackerpro
 
 import android.os.Bundle
 import android.text.InputType
-import android.text.SpannableString
-import android.text.Spannable
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
-import android.graphics.Color
-import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,43 +18,248 @@ import kotlinx.coroutines.withContext
 
 class ManageExercisesActivity : AppCompatActivity() {
 
-    // Sealed class for list items
-    sealed class ManageExerciseItem {
-        data class Header(val category: String) : ManageExerciseItem()
-        data class Exercise(val exerciseName: ExerciseName) : ManageExerciseItem()
-    }
-
     private lateinit var db: WorkoutDatabase
-    private lateinit var adapter: ManageExercisesAdapter
-
-    private val CATEGORIES = arrayOf(
-        "Chest", "Back", "Legs", "Shoulders",
-        "Arms", "Core", "Other"
-    )
+    private lateinit var adapter: ExercisesAdapter
+    private var allExercises = listOf<ExerciseName>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_manage_exercises)
 
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.setDisplayShowHomeEnabled(true)
-        supportActionBar?.title = "Manage Exercises"
-
+        // Initialize database
         db = WorkoutDatabase.getDatabase(this, lifecycleScope)
 
+        // Setup toolbar
+        supportActionBar?.apply {
+            setDisplayHomeAsUpEnabled(true)
+            title = "Manage Exercises"
+        }
+
+        // Setup RecyclerView
         val recyclerView = findViewById<RecyclerView>(R.id.exercisesRecyclerView)
-        adapter = ManageExercisesAdapter(
-            onEdit = { exercise -> showEditExerciseDialog(exercise) }
-        )
-        recyclerView.adapter = adapter
         recyclerView.layoutManager = LinearLayoutManager(this)
 
-        val fabAdd = findViewById<ExtendedFloatingActionButton>(R.id.fabAddExercise)
-        fabAdd.setOnClickListener {
+        // Setup FAB
+        val fab = findViewById<ExtendedFloatingActionButton>(R.id.addExerciseFab)
+        fab.text = "+ Exercise"
+        fab.setOnClickListener {
             showAddExerciseDialog()
         }
 
+        // Load exercises
         loadExercises()
+    }
+
+    private fun loadExercises() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val exercises = db.workoutDao().getAllExerciseNamesSync()
+
+            // Sort by category then name using Java Collections
+            val sortedList = ArrayList<ExerciseName>()
+            sortedList.addAll(exercises)
+            java.util.Collections.sort(sortedList) { e1, e2 ->
+                val categoryCompare = e1.category.compareTo(e2.category)
+                if (categoryCompare != 0) categoryCompare else e1.fullName.compareTo(e2.fullName)
+            }
+            allExercises = sortedList
+
+            withContext(Dispatchers.Main) {
+                adapter = ExercisesAdapter(
+                    exercises = allExercises,
+                    onLongClick = { exercise ->
+                        showExerciseMenu(exercise)
+                    }
+                )
+                findViewById<RecyclerView>(R.id.exercisesRecyclerView).adapter = adapter
+            }
+        }
+    }
+
+    private fun showAddExerciseDialog() {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_add_exercise, null)
+        val nameInput = dialogView.findViewById<EditText>(R.id.exerciseNameInput)
+        val abbrInput = dialogView.findViewById<EditText>(R.id.exerciseAbbrInput)
+        val categorySpinner = dialogView.findViewById<Spinner>(R.id.categorySpinner)
+
+        // Setup category spinner
+        val categories = listOf(
+            "Chest", "Back", "Shoulders", "Biceps", "Triceps",
+            "Quads", "Hamstrings", "Glutes", "Calves", "Core", "Other"
+        )
+        categorySpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            categories
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("Add Exercise")
+            .setView(dialogView)
+            .setPositiveButton("Add") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                val abbr = abbrInput.text.toString().trim()
+                val category = categorySpinner.selectedItem.toString()
+
+                if (name.isNotEmpty()) {
+                    addExercise(name, abbr.ifEmpty { name }, category)
+                } else {
+                    Toast.makeText(this, "Please enter a name", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun addExercise(name: String, abbr: String, category: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Check if exercise already exists
+            val existing = allExercises.find {
+                it.fullName.equals(name, ignoreCase = true)
+            }
+
+            if (existing != null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@ManageExercisesActivity,
+                        "Exercise '$name' already exists",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                return@launch
+            }
+
+            // Insert new exercise
+            val exercise = ExerciseName(
+                fullName = name,
+                abbreviation = abbr,
+                category = category,
+                defaultBodyParts = category  // Default to category name
+            )
+
+            db.workoutDao().insertExerciseName(exercise)
+
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@ManageExercisesActivity,
+                    "Added '$name'",
+                    Toast.LENGTH_SHORT
+                ).show()
+                loadExercises()
+            }
+        }
+    }
+
+    private fun showExerciseMenu(exercise: ExerciseName) {
+        val options = arrayOf("Edit", "Delete", "Cancel")
+
+        AlertDialog.Builder(this)
+            .setTitle(exercise.fullName)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showEditExerciseDialog(exercise)  // Edit
+                    1 -> confirmDeleteExercise(exercise)    // Delete
+                    // 2 = Cancel, do nothing
+                }
+            }
+            .show()
+    }
+
+    private fun showEditExerciseDialog(exercise: ExerciseName) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_add_exercise, null)
+        val nameInput = dialogView.findViewById<EditText>(R.id.exerciseNameInput)
+        val abbrInput = dialogView.findViewById<EditText>(R.id.exerciseAbbrInput)
+        val categorySpinner = dialogView.findViewById<Spinner>(R.id.categorySpinner)
+
+        // Pre-fill current values
+        nameInput.setText(exercise.fullName)
+        abbrInput.setText(exercise.abbreviation)
+
+        // Setup category spinner
+        val categories = listOf(
+            "Chest", "Back", "Shoulders", "Biceps", "Triceps",
+            "Quads", "Hamstrings", "Glutes", "Calves", "Core", "Other"
+        )
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            categories
+        )
+        categorySpinner.adapter = adapter
+        categorySpinner.setSelection(categories.indexOf(exercise.category))
+
+        AlertDialog.Builder(this)
+            .setTitle("Edit Exercise")
+            .setView(dialogView)
+            .setPositiveButton("Save") { _, _ ->
+                val newName = nameInput.text.toString().trim()
+                val newAbbr = abbrInput.text.toString().trim()
+                val newCategory = categorySpinner.selectedItem.toString()
+
+                if (newName.isNotEmpty()) {
+                    updateExercise(exercise, newName, newAbbr, newCategory)
+                } else {
+                    Toast.makeText(this, "Please enter a name", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun updateExercise(
+        exercise: ExerciseName,
+        newName: String,
+        newAbbr: String,
+        newCategory: String
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val updated = ExerciseName(
+                id = exercise.id,
+                fullName = newName,
+                abbreviation = newAbbr,
+                category = newCategory,
+                defaultBodyParts = exercise.defaultBodyParts
+            )
+
+            db.workoutDao().updateExerciseName(updated)
+
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@ManageExercisesActivity,
+                    "Updated '$newName'",
+                    Toast.LENGTH_SHORT
+                ).show()
+                loadExercises()
+            }
+        }
+    }
+
+    private fun confirmDeleteExercise(exercise: ExerciseName) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete Exercise")
+            .setMessage(
+                "Delete '${exercise.fullName}'?\n\n" +
+                        "This will not affect existing workout data, but the exercise will no longer appear in the exercise picker."
+            )
+            .setPositiveButton("Delete") { _, _ ->
+                deleteExercise(exercise)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun deleteExercise(exercise: ExerciseName) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            db.workoutDao().deleteExerciseName(exercise)
+
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@ManageExercisesActivity,
+                    "'${exercise.fullName}' deleted",
+                    Toast.LENGTH_SHORT
+                ).show()
+                loadExercises()
+            }
+        }
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -68,404 +267,74 @@ class ManageExercisesActivity : AppCompatActivity() {
         return true
     }
 
-    private fun loadExercises() {
-        lifecycleScope.launch {
-            val exercises = withContext(Dispatchers.IO) {
-                db.workoutDao().getAllExerciseNamesSync()
-            }
+    // RecyclerView Adapter
+    class ExercisesAdapter(
+        private val exercises: List<ExerciseName>,
+        private val onLongClick: (ExerciseName) -> Unit
+    ) : RecyclerView.Adapter<ExercisesAdapter.ViewHolder>() {
 
-            val activeBodyParts = withContext(Dispatchers.IO) {
-                db.workoutDao().getActiveBodyPartNames()
-            }
+        private var currentCategory = ""
 
-            // Group exercises with category headers
-            val displayItems = mutableListOf<ManageExerciseItem>()
-            var lastCategory = ""
-
-            exercises.forEach { exercise ->
-                if (exercise.category != lastCategory) {
-                    displayItems.add(ManageExerciseItem.Header(exercise.category))
-                    lastCategory = exercise.category
-                }
-                displayItems.add(ManageExerciseItem.Exercise(exercise))
-            }
-
-            adapter.updateExercises(displayItems, activeBodyParts)
-        }
-    }
-
-    private fun showAddExerciseDialog() {
-        val dialogView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 40, 50, 40)
-        }
-
-        // Exercise Name
-        val nameLabel = TextView(this).apply {
-            text = "Exercise Name:"
-            textSize = 14f
-            setTextColor(0xFF666666.toInt())
-        }
-        dialogView.addView(nameLabel)
-
-        val nameInput = EditText(this).apply {
-            hint = "Exercise Name"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-        }
-        dialogView.addView(nameInput)
-
-        // Spacer
-        dialogView.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 24
-            )
-        })
-
-        // Category
-        val categoryLabel = TextView(this).apply {
-            text = "Category:"
-            textSize = 14f
-            setTextColor(0xFF666666.toInt())
-        }
-        dialogView.addView(categoryLabel)
-
-        val categorySpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@ManageExercisesActivity,
-                android.R.layout.simple_spinner_item,
-                CATEGORIES
-            ).apply {
-                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            }
-            setSelection(CATEGORIES.size - 1) // Default to "Other"
-        }
-        dialogView.addView(categorySpinner)
-
-        // Spacer
-        dialogView.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 24
-            )
-        })
-
-        // Default Body Parts
-        val bodyPartsLabel = TextView(this).apply {
-            text = "Default Body Parts:"
-            textSize = 14f
-            setTextColor(0xFF666666.toInt())
-        }
-        dialogView.addView(bodyPartsLabel)
-
-        val selectedBodyParts = mutableListOf<String>()
-
-        val bodyPartsText = TextView(this).apply {
-            text = "None selected"
-            textSize = 16f
-            setPadding(20, 20, 20, 20)
-            setBackgroundResource(android.R.drawable.edit_text)
-        }
-        dialogView.addView(bodyPartsText)
-
-        val selectBodyPartsButton = Button(this).apply {
-            text = "Select Body Parts"
-            setOnClickListener {
-                lifecycleScope.launch {
-                    val availableBodyParts = withContext(Dispatchers.IO) {
-                        db.workoutDao().getActiveBodyPartNames()
-                    }
-                    BodyPartSelectorDialog(this@ManageExercisesActivity, availableBodyParts, selectedBodyParts) { newParts ->
-                        selectedBodyParts.clear()
-                        selectedBodyParts.addAll(newParts)
-                        bodyPartsText.text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
-                    }.show()
-                }
-            }
-        }
-        dialogView.addView(selectBodyPartsButton)
-
-        AlertDialog.Builder(this)
-            .setTitle("Add Exercise")
-            .setView(dialogView)
-            .setPositiveButton("Add") { _, _ ->
-                val newName = nameInput.text.toString().trim()
-                val newCategory = CATEGORIES[categorySpinner.selectedItemPosition]
-                val newBodyParts = selectedBodyParts.joinToString(",")
-
-                if (newName.isNotEmpty()) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        db.workoutDao().insertExerciseName(
-                            ExerciseName(
-                                fullName = newName,
-                                abbreviation = newName.take(3).uppercase(),
-                                category = newCategory,
-                                defaultBodyParts = newBodyParts
-                            )
-                        )
-                        withContext(Dispatchers.Main) {
-                            loadExercises()
-                            Toast.makeText(
-                                this@ManageExercisesActivity,
-                                "Added $newName",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showEditExerciseDialog(exercise: ExerciseName) {
-        val dialogView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 40, 50, 40)
-        }
-
-        // Exercise Name
-        val nameLabel = TextView(this).apply {
-            text = "Exercise Name:"
-            textSize = 14f
-            setTextColor(0xFF666666.toInt())
-        }
-        dialogView.addView(nameLabel)
-
-        val nameInput = EditText(this).apply {
-            setText(exercise.fullName)
-            hint = "Exercise Name"
-            inputType = InputType.TYPE_CLASS_TEXT
-        }
-        dialogView.addView(nameInput)
-
-        // Spacer
-        dialogView.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 24
-            )
-        })
-
-        // Category
-        val categoryLabel = TextView(this).apply {
-            text = "Category:"
-            textSize = 14f
-            setTextColor(0xFF666666.toInt())
-        }
-        dialogView.addView(categoryLabel)
-
-        val categorySpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@ManageExercisesActivity,
-                android.R.layout.simple_spinner_item,
-                CATEGORIES
-            ).apply {
-                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            }
-            val currentCategoryIndex = CATEGORIES.indexOf(exercise.category)
-            setSelection(if (currentCategoryIndex >= 0) currentCategoryIndex else CATEGORIES.size - 1)
-        }
-        dialogView.addView(categorySpinner)
-
-        // Spacer
-        dialogView.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 24
-            )
-        })
-
-        // Default Body Parts
-        val bodyPartsLabel = TextView(this).apply {
-            text = "Default Body Parts:"
-            textSize = 14f
-            setTextColor(0xFF666666.toInt())
-        }
-        dialogView.addView(bodyPartsLabel)
-
-        // Load active body parts first to filter the current selections
-        lifecycleScope.launch {
-            val availableBodyParts = withContext(Dispatchers.IO) {
-                db.workoutDao().getActiveBodyPartNames()
-            }
-
-            // Filter current body parts to only include ones that are still active
-            val currentBodyParts = exercise.defaultBodyParts
-                .split(",")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && availableBodyParts.contains(it) }
-
-            val selectedBodyParts = mutableListOf<String>().apply { addAll(currentBodyParts) }
-
-            val bodyPartsText = TextView(this@ManageExercisesActivity).apply {
-                text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
-                textSize = 16f
-                setPadding(20, 20, 20, 20)
-                setBackgroundResource(android.R.drawable.edit_text)
-            }
-            dialogView.addView(bodyPartsText)
-
-            val selectBodyPartsButton = Button(this@ManageExercisesActivity).apply {
-                text = "Select Body Parts"
-                setOnClickListener {
-                    BodyPartSelectorDialog(this@ManageExercisesActivity, availableBodyParts, selectedBodyParts) { newParts ->
-                        selectedBodyParts.clear()
-                        selectedBodyParts.addAll(newParts)
-                        bodyPartsText.text = if (selectedBodyParts.isEmpty()) "None selected" else selectedBodyParts.joinToString(", ")
-                    }.show()
-                }
-            }
-            dialogView.addView(selectBodyPartsButton)
-
-            // Show dialog after everything is loaded
-            AlertDialog.Builder(this@ManageExercisesActivity)
-                .setTitle("Edit Exercise")
-                .setView(dialogView)
-                .setPositiveButton("Save") { _, _ ->
-                    val newName = nameInput.text.toString().trim()
-                    val newCategory = CATEGORIES[categorySpinner.selectedItemPosition]
-                    val newBodyParts = selectedBodyParts.joinToString(",")
-
-                    if (newName.isNotEmpty()) {
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            db.workoutDao().updateExerciseName(
-                                exercise.copy(
-                                    fullName = newName,
-                                    abbreviation = newName.take(3).uppercase(),
-                                    category = newCategory,
-                                    defaultBodyParts = newBodyParts
-                                )
-                            )
-                            withContext(Dispatchers.Main) {
-                                loadExercises()
-                                Toast.makeText(
-                                    this@ManageExercisesActivity,
-                                    "Exercise updated",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    }
-                }
-                .setNeutralButton("Delete") { _, _ ->
-                    showDeleteDialog(exercise)
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-    }
-
-    private fun showDeleteDialog(exercise: ExerciseName) {
-        lifecycleScope.launch {
-            // Check if exercise is in use
-            val usageCount = withContext(Dispatchers.IO) {
-                db.workoutDao().countExerciseUsage(exercise.fullName)
-            }
-
-            val message = if (usageCount > 0) {
-                "This exercise has been used in $usageCount workout(s).\n\nDeleting it won't affect your past workouts, but it will remove it from the exercise list.\n\nDelete anyway?"
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+            val layoutId = if (viewType == VIEW_TYPE_HEADER) {
+                R.layout.item_category_header
             } else {
-                "Delete ${exercise.fullName}?"
+                R.layout.item_exercise
             }
-
-            AlertDialog.Builder(this@ManageExercisesActivity)
-                .setTitle("Delete Exercise")
-                .setMessage(message)
-                .setPositiveButton("Delete") { _, _ ->
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        db.workoutDao().deleteExerciseName(exercise)
-                        withContext(Dispatchers.Main) {
-                            loadExercises()
-                            Toast.makeText(
-                                this@ManageExercisesActivity,
-                                "Deleted ${exercise.fullName}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+            val view = LayoutInflater.from(parent.context).inflate(layoutId, parent, false)
+            return ViewHolder(view, viewType)
         }
-    }
 
-    inner class ManageExercisesAdapter(
-        private val onEdit: (ExerciseName) -> Unit
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-
-        private var items = listOf<ManageExerciseItem>()
-        private var activeBodyParts = listOf<String>()
-
-        // View type constants
-        private val VIEW_TYPE_HEADER = 0
-        private val VIEW_TYPE_EXERCISE = 1
-
-        fun updateExercises(newItems: List<ManageExerciseItem>, activeBodyPartsList: List<String>) {
-            items = newItems
-            activeBodyParts = activeBodyPartsList
-            notifyDataSetChanged()
+        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            val exercise = exercises[position]
+            holder.bind(exercise)
         }
+
+        override fun getItemCount() = exercises.size
 
         override fun getItemViewType(position: Int): Int {
-            return when (items[position]) {
-                is ManageExerciseItem.Header -> VIEW_TYPE_HEADER
-                is ManageExerciseItem.Exercise -> VIEW_TYPE_EXERCISE
+            val exercise = exercises[position]
+            return if (exercise.category != currentCategory) {
+                currentCategory = exercise.category
+                VIEW_TYPE_HEADER
+            } else {
+                VIEW_TYPE_EXERCISE
             }
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            return when (viewType) {
-                VIEW_TYPE_HEADER -> {
-                    val view = LayoutInflater.from(parent.context)
-                        .inflate(R.layout.item_category_header, parent, false)
-                    HeaderViewHolder(view)
-                }
-                else -> {
-                    val view = LayoutInflater.from(parent.context)
-                        .inflate(R.layout.item_manage_exercise, parent, false)
-                    ExerciseViewHolder(view)
-                }
-            }
-        }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            when (val item = items[position]) {
-                is ManageExerciseItem.Header -> (holder as HeaderViewHolder).bind(item.category)
-                is ManageExerciseItem.Exercise -> (holder as ExerciseViewHolder).bind(item.exerciseName)
-            }
-        }
-
-        override fun getItemCount() = items.size
-
-        inner class HeaderViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            private val headerText: TextView = itemView.findViewById(R.id.categoryHeaderText)
-
-            fun bind(category: String) {
-                headerText.text = "--- ${category.uppercase()} ---"
-            }
-        }
-
-        inner class ExerciseViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            private val nameText: TextView = itemView.findViewById(R.id.exerciseName)
-            private val categoryText: TextView = itemView.findViewById(R.id.exerciseCategory)
+        inner class ViewHolder(
+            itemView: View,
+            private val viewType: Int
+        ) : RecyclerView.ViewHolder(itemView) {
 
             fun bind(exercise: ExerciseName) {
-                nameText.text = exercise.fullName
-
-                // Show default body parts - filter to only active ones
-                val bodyPartsList = exercise.defaultBodyParts
-                    .split(",")
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() && activeBodyParts.contains(it) }
-
-                categoryText.text = if (bodyPartsList.isNotEmpty()) {
-                    bodyPartsList.joinToString(", ")
+                if (viewType == VIEW_TYPE_HEADER) {
+                    // Category header
+                    itemView.findViewById<TextView>(R.id.categoryName).text = exercise.category
+                    // Also show the first exercise in this category
+                    itemView.findViewById<TextView>(R.id.exerciseName)?.apply {
+                        text = exercise.fullName
+                        setOnLongClickListener {
+                            onLongClick(exercise)
+                            true
+                        }
+                    }
                 } else {
-                    "No body parts assigned"
-                }
-
-                // Click to edit
-                itemView.setOnClickListener {
-                    onEdit(exercise)
+                    // Regular exercise item
+                    itemView.findViewById<TextView>(R.id.exerciseName).apply {
+                        text = exercise.fullName
+                        setOnLongClickListener {
+                            onLongClick(exercise)
+                            true
+                        }
+                    }
                 }
             }
+        }
+
+        companion object {
+            private const val VIEW_TYPE_HEADER = 0
+            private const val VIEW_TYPE_EXERCISE = 1
         }
     }
 }

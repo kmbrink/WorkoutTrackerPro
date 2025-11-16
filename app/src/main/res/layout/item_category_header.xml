@@ -2,21 +2,38 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:background="#F5F5F5"
-    android:paddingTop="12dp"
-    android:paddingBottom="8dp"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp">
+    android:orientation="vertical">
 
+    <!-- Category Header -->
     <TextView
-        android:id="@+id/categoryHeaderText"
+        android:id="@+id/categoryName"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="--- CHEST ---"
+        android:text="CHEST"
         android:textSize="14sp"
         android:textStyle="bold"
-        android:textColor="#666666"
-        android:gravity="center" />
+        android:textColor="?android:attr/textColorSecondary"
+        android:paddingTop="16dp"
+        android:paddingBottom="8dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:background="#F5F5F5" />
+
+    <!-- First Exercise in Category -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:background="?attr/selectableItemBackground">
+
+        <TextView
+            android:id="@+id/exerciseName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bench Press"
+            android:textSize="16sp"
+            android:textColor="?android:attr/textColorPrimary" />
+    </LinearLayout>
 
 </LinearLayout>

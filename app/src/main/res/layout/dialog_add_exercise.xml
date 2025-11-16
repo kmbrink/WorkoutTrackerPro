@@ -1,52 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="24dp">
 
+    <!-- Exercise Name -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Exercise Name"
+        android:textStyle="bold"
+        android:textSize="14sp"
+        android:layout_marginBottom="8dp" />
+
     <EditText
         android:id="@+id/exerciseNameInput"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Exercise name"
-        android:inputType="text" />
+        android:hint="e.g., Bench Press"
+        android:inputType="textCapWords"
+        android:layout_marginBottom="16dp" />
 
-    <EditText
-        android:id="@+id/bodyPartsInput"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:hint="Body parts (Chest, Tricep, etc.)"
-        android:inputType="text" />
-
+    <!-- Abbreviation -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="Sets"
-        android:textStyle="bold" />
-
-    <LinearLayout
-        android:id="@+id/setsContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
-
-    <Button
-        android:id="@+id/addSetButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="+ Add Set" />
+        android:text="Abbreviation (optional)"
+        android:textStyle="bold"
+        android:textSize="14sp"
+        android:layout_marginBottom="8dp" />
 
     <EditText
-        android:id="@+id/commentInput"
+        android:id="@+id/exerciseAbbrInput"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:hint="Comment (optional)"
-        android:inputType="text" />
+        android:hint="e.g., BP"
+        android:inputType="textCapWords"
+        android:layout_marginBottom="16dp" />
+
+    <!-- Category -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Category"
+        android:textStyle="bold"
+        android:textSize="14sp"
+        android:layout_marginBottom="8dp" />
+
+    <Spinner
+        android:id="@+id/categorySpinner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp" />
 
 </LinearLayout>
