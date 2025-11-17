@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.*
@@ -47,7 +48,17 @@ class AnalyticsActivity : AppCompatActivity() {
         // Check if we should auto-navigate to a specific exercise
         autoOpenExerciseName = intent.getStringExtra("EXERCISE_NAME")
 
-        loadTimeline()
+        // Fix categories on first run, then load all data
+        lifecycleScope.launch {
+            fixCategoriesIfNeeded()
+            // Now load ALL data after fix completes
+            withContext(Dispatchers.Main) {
+                loadTimeline()
+                loadBodyPartStats()
+                loadQuickStats()
+                loadTrendsAndPRs()
+            }
+        }
 
         val timePeriodSpinner = findViewById<Spinner>(R.id.timePeriodSpinner)
         val periods = arrayOf("Last 30 Days", "Last 90 Days", "Last 6 Months", "All Time")
@@ -110,7 +121,10 @@ class AnalyticsActivity : AppCompatActivity() {
                 isStatsExpanded = false  // Reset expansion when switching
                 updateToggleButtonStyles()
                 statsTitle.text = "💪 Sets Per Body Part"
-                loadBodyPartStats()
+                // Force reload when switching views
+                lifecycleScope.launch {
+                    loadBodyPartStats()
+                }
             }
         }
 
@@ -120,7 +134,10 @@ class AnalyticsActivity : AppCompatActivity() {
                 isStatsExpanded = false  // Reset expansion when switching
                 updateToggleButtonStyles()
                 statsTitle.text = "📂 Sets Per Category"
-                loadBodyPartStats()
+                // Force reload when switching views
+                lifecycleScope.launch {
+                    loadBodyPartStats()
+                }
             }
         }
 
@@ -130,9 +147,89 @@ class AnalyticsActivity : AppCompatActivity() {
             showVolumeExplanation()
         }
 
-        loadBodyPartStats()
-        loadQuickStats()
-        loadTrendsAndPRs()
+        // Data loading happens in onCreate after fixCategoriesIfNeeded() completes
+    }
+
+    private suspend fun fixCategoriesIfNeeded() {
+        try {
+            val prefs = getSharedPreferences("LiftLoggerPrefs", MODE_PRIVATE)
+            val hasFixedCategories = prefs.getBoolean("categories_fixed_v1", false)
+            val hasPopulatedExercises = prefs.getBoolean("exercises_populated_v1", false)
+
+            // STEP 1: Populate missing exercise_names from workout history
+            if (!hasPopulatedExercises) {
+                withContext(Dispatchers.IO) {
+                    populateExerciseNamesFromWorkouts()
+                }
+                prefs.edit().putBoolean("exercises_populated_v1", true).apply()
+                android.util.Log.d("CategoryFix", "Populated exercise_names from workout history")
+            }
+
+            // STEP 2: Fix wrong category names (Biceps → Arms, etc.)
+            if (!hasFixedCategories) {
+                withContext(Dispatchers.IO) {
+                    db.workoutDao().fixArmsCategoryNames()
+                    db.workoutDao().fixLegsCategoryNames()
+                    db.workoutDao().fixShouldersCategoryNames()
+                    db.workoutDao().fixCoreCategoryNames()
+                    db.workoutDao().fixBackCategoryNames()
+                }
+                prefs.edit().putBoolean("categories_fixed_v1", true).apply()
+                android.util.Log.d("CategoryFix", "Fixed category names")
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            android.util.Log.e("CategoryFix", "Error: ${e.message}", e)
+        }
+    }
+
+    private suspend fun populateExerciseNamesFromWorkouts() {
+        // Get all unique exercise names from actual workouts
+        val allExercises = db.workoutDao().getAllExercisesFromWorkouts()
+
+        android.util.Log.d("CategoryFix", "Found ${allExercises.size} unique exercises in workouts")
+
+        for (exercise in allExercises) {
+            val exerciseName = exercise.exerciseName
+            val bodyParts = exercise.bodyParts
+
+            // Check if already exists in exercise_names
+            val existing = db.workoutDao().getExerciseNameByName(exerciseName)
+            if (existing != null) {
+                continue // Already exists, skip
+            }
+
+            // Determine category from primary body part (first in list)
+            val primaryBodyPart = bodyParts.split(",").firstOrNull()?.trim() ?: ""
+            val category = mapBodyPartToCategory(primaryBodyPart)
+
+            // Generate abbreviation (first 3 letters of first word, uppercase)
+            val abbreviation = exerciseName.split(" ").firstOrNull()?.take(3)?.uppercase() ?: "EX"
+
+            // Create new ExerciseName entry with all required fields
+            val newExerciseName = ExerciseName(
+                fullName = exerciseName,
+                abbreviation = abbreviation,
+                defaultBodyParts = bodyParts,
+                category = category,
+                isBodyweightExercise = false
+            )
+
+            db.workoutDao().insertExerciseName(newExerciseName)
+            android.util.Log.d("CategoryFix", "Created: $exerciseName → $category (from $primaryBodyPart)")
+        }
+    }
+
+    private fun mapBodyPartToCategory(bodyPart: String): String {
+        return when (bodyPart.lowercase()) {
+            "chest" -> "Chest"
+            "back", "lats", "traps" -> "Back"
+            "biceps", "triceps", "forearms" -> "Arms"
+            "front delts", "side delts", "rear delts", "delts" -> "Shoulders"
+            "quads", "hamstrings", "glutes", "calves" -> "Legs"
+            "abs", "obliques" -> "Core"
+            else -> "Other"
+        }
     }
 
     private fun updateToggleButtonStyles() {
@@ -382,10 +479,12 @@ class AnalyticsActivity : AppCompatActivity() {
                     val stats = withContext(Dispatchers.IO) {
                         db.workoutDao().getCategoryStats(startDate, endDate)
                     }
+
                     // Convert to common format
                     val displayStats = stats.map {
                         DisplayStat(it.category ?: "Other", it.setCount)
                     }
+
                     displayStats(displayStats)
                 } else {
                     // Show body part stats - filter to only active body parts
@@ -395,10 +494,12 @@ class AnalyticsActivity : AppCompatActivity() {
                     val stats = withContext(Dispatchers.IO) {
                         db.workoutDao().getBodyPartStats(startDate, endDate)
                     }
+
                     // Convert to common format and filter to only active body parts
                     val displayStats = stats
                         .filter { activeBodyParts.contains(it.bodyPart) }
                         .map { DisplayStat(it.bodyPart, it.setCount) }
+
                     displayStats(displayStats)
                 }
             } catch (e: Exception) {

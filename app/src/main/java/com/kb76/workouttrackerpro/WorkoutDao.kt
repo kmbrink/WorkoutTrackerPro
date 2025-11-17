@@ -97,6 +97,15 @@ interface WorkoutDao {
     @Query("SELECT * FROM exercise_names WHERE fullName = :exerciseName LIMIT 1")
     suspend fun getExerciseNameByName(exerciseName: String): ExerciseName?
 
+    // Get all unique exercises from workouts (for populating exercise_names)
+    @Query("""
+        SELECT exerciseName, bodyParts
+        FROM exercises 
+        GROUP BY exerciseName 
+        HAVING id = MAX(id)
+    """)
+    suspend fun getAllExercisesFromWorkouts(): List<ExerciseBasicInfo>
+
     // ========== BODY PARTS MANAGEMENT ==========
 
     @Query("SELECT * FROM body_parts ORDER BY sortOrder, name")
@@ -253,6 +262,30 @@ interface WorkoutDao {
     @Query("SELECT COUNT(*) FROM exercises WHERE exerciseName = :exerciseName")
     suspend fun countExerciseUsage(exerciseName: String): Int
 
+    // Update all exercises with old name to use new name (for merge)
+    @Query("UPDATE exercises SET exerciseName = :newName WHERE exerciseName = :oldName")
+    suspend fun renameExerciseInWorkouts(oldName: String, newName: String)
+
+    // Get all exercise names except a specific one (for merge target selection)
+    @Query("SELECT * FROM exercise_names WHERE fullName != :excludeName ORDER BY category, fullName")
+    suspend fun getAllExerciseNamesExcept(excludeName: String): List<ExerciseName>
+
+    // Fix categories - convert body part names to proper categories
+    @Query("UPDATE exercise_names SET category = 'Arms' WHERE category IN ('Biceps', 'Triceps', 'Forearms')")
+    suspend fun fixArmsCategoryNames()
+
+    @Query("UPDATE exercise_names SET category = 'Legs' WHERE category IN ('Quads', 'Hamstrings', 'Glutes', 'Calves')")
+    suspend fun fixLegsCategoryNames()
+
+    @Query("UPDATE exercise_names SET category = 'Shoulders' WHERE category IN ('Front Delts', 'Side Delts', 'Rear Delts', 'Delts')")
+    suspend fun fixShouldersCategoryNames()
+
+    @Query("UPDATE exercise_names SET category = 'Core' WHERE category IN ('Abs', 'Obliques')")
+    suspend fun fixCoreCategoryNames()
+
+    @Query("UPDATE exercise_names SET category = 'Back' WHERE category IN ('Lats', 'Traps')")
+    suspend fun fixBackCategoryNames()
+
     // ========== ANALYTICS QUERIES ==========
 
     @Query("SELECT COUNT(*) FROM workouts WHERE date >= :startDate AND date <= :endDate")
@@ -335,6 +368,11 @@ interface WorkoutDao {
     suspend fun getExercisesInRange(startDate: Long, endDate: Long): List<ExerciseInRange>
 
     // ========== DATA CLASSES ==========
+
+    data class ExerciseBasicInfo(
+        val exerciseName: String,
+        val bodyParts: String
+    )
 
     data class ExerciseNameCategory(
         val fullName: String,
