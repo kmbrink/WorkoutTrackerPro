@@ -65,13 +65,8 @@ class ManageExercisesActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val exercises = db.workoutDao().getAllExerciseNamesSync()
 
-            // Sort by category then name using Java Collections
-            val sortedList = ArrayList<ExerciseName>()
-            sortedList.addAll(exercises)
-            java.util.Collections.sort(sortedList) { e1, e2 ->
-                val categoryCompare = e1.category.compareTo(e2.category)
-                if (categoryCompare != 0) categoryCompare else e1.fullName.compareTo(e2.fullName)
-            }
+            // Sort using custom order (Core and Other at bottom)
+            val sortedList = exercises.sortedWith(ExerciseSortHelper.exerciseComparator)
             allExercises = sortedList
 
             withContext(Dispatchers.Main) {

@@ -61,10 +61,11 @@ class AnalyticsActivity : AppCompatActivity() {
         }
 
         val timePeriodSpinner = findViewById<Spinner>(R.id.timePeriodSpinner)
-        val periods = arrayOf("Last 30 Days", "Last 90 Days", "Last 6 Months", "All Time")
+        val periods = arrayOf("Last 7 Days", "Last 30 Days", "Last 90 Days", "Last 6 Months", "All Time")
         val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, periods)
         spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         timePeriodSpinner.adapter = spinnerAdapter
+        timePeriodSpinner.setSelection(1)  // Default to "Last 30 Days"
 
         timePeriodSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -76,7 +77,8 @@ class AnalyticsActivity : AppCompatActivity() {
         }
 
         val trendsTimePeriodSpinner = findViewById<Spinner>(R.id.trendsTimePeriodSpinner)
-        val trendsSpinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, periods)
+        val trendsPeriods = arrayOf("Last 30 Days", "Last 90 Days", "Last 6 Months", "All Time")
+        val trendsSpinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, trendsPeriods)
         trendsSpinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         trendsTimePeriodSpinner.adapter = trendsSpinnerAdapter
 
@@ -467,10 +469,11 @@ class AnalyticsActivity : AppCompatActivity() {
                 val endDate = calendar.timeInMillis
 
                 when (currentTimePeriod) {
-                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -30)    // Last 30 Days
-                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -90)    // Last 90 Days
-                    2 -> calendar.add(Calendar.MONTH, -6)           // Last 6 Months
-                    3 -> calendar.timeInMillis = 0                  // All Time
+                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -7)     // Last 7 Days
+                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -30)    // Last 30 Days
+                    2 -> calendar.add(Calendar.DAY_OF_YEAR, -90)    // Last 90 Days
+                    3 -> calendar.add(Calendar.MONTH, -6)           // Last 6 Months
+                    4 -> calendar.timeInMillis = 0                  // All Time
                 }
                 val startDate = calendar.timeInMillis
 
@@ -586,10 +589,11 @@ class AnalyticsActivity : AppCompatActivity() {
 
                 // Use currentTimePeriod to determine date range
                 when (currentTimePeriod) {
-                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -30)    // Last 30 Days
-                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -90)    // Last 90 Days
-                    2 -> calendar.add(Calendar.MONTH, -6)           // Last 6 Months
-                    3 -> calendar.timeInMillis = 0                  // All Time
+                    0 -> calendar.add(Calendar.DAY_OF_YEAR, -7)     // Last 7 Days
+                    1 -> calendar.add(Calendar.DAY_OF_YEAR, -30)    // Last 30 Days
+                    2 -> calendar.add(Calendar.DAY_OF_YEAR, -90)    // Last 90 Days
+                    3 -> calendar.add(Calendar.MONTH, -6)           // Last 6 Months
+                    4 -> calendar.timeInMillis = 0                  // All Time
                 }
                 val startDate = calendar.timeInMillis
 
@@ -606,10 +610,12 @@ class AnalyticsActivity : AppCompatActivity() {
 
                 // Update Quick Stats title
                 val periodTitle = when (currentTimePeriod) {
-                    0 -> "This Week"
-                    1 -> "This Month"
+                    0 -> "Last 7 Days"
+                    1 -> "Last 30 Days"
                     2 -> "Last 90 Days"
-                    else -> "This Week"
+                    3 -> "Last 6 Months"
+                    4 -> "All Time"
+                    else -> "Last 7 Days"
                 }
                 findViewById<TextView>(R.id.quickStatsTitle).text = periodTitle
                 findViewById<TextView>(R.id.workoutCountText).text = workoutCount.toString()

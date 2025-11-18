@@ -206,10 +206,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 db.workoutDao().getUniqueExerciseNamesWithCategories()
             }
 
-            // Filter out exercises already in workout
-            val availableExercises = exercisesWithCategories.filter {
-                !exercisesInWorkout.contains(it.fullName)
-            }
+            // Filter out exercises already in workout and sort with custom order
+            val availableExercises = exercisesWithCategories
+                .filter { !exercisesInWorkout.contains(it.fullName) }
+                .sortedWith(ExerciseSortHelper.exerciseNameCategoryComparator)
 
             // Build list with headers
             val displayItems = mutableListOf<String>()
@@ -255,15 +255,62 @@ class WorkoutDetailActivity : AppCompatActivity() {
     }
 
     private fun showAddNewExerciseDialog() {
-        val input = EditText(this)
-        input.hint = "Exercise Name"
-        input.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        val dialogView = layoutInflater.inflate(R.layout.dialog_add_exercise, null)
+        val nameInput = dialogView.findViewById<EditText>(R.id.exerciseNameInput)
+        val categorySpinner = dialogView.findViewById<Spinner>(R.id.categorySpinner)
+        val bodyPartsDisplay = dialogView.findViewById<TextView>(R.id.bodyPartsDisplay)
+        val selectBodyPartsButton = dialogView.findViewById<Button>(R.id.selectBodyPartsButton)
+        val bodyweightCheckbox = dialogView.findViewById<CheckBox>(R.id.bodyweightCheckbox)
+        val mergeButton = dialogView.findViewById<Button>(R.id.mergeButton)
+        val deleteButton = dialogView.findViewById<Button>(R.id.deleteButton)
+
+        // Hide merge/delete buttons in add mode (these are for editing existing exercises)
+        mergeButton.visibility = View.GONE
+        deleteButton.visibility = View.GONE
+
+        // Setup category spinner
+        val categories = listOf(
+            "Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Other"
+        )
+        categorySpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            categories
+        )
+
+        // Body parts selection
+        var selectedBodyParts = listOf<String>()
+        bodyPartsDisplay.text = "None selected"
+
+        selectBodyPartsButton.setOnClickListener {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val activeBodyParts = db.workoutDao().getActiveBodyPartNames()
+                withContext(Dispatchers.Main) {
+                    BodyPartSelectorDialog(
+                        this@WorkoutDetailActivity,
+                        activeBodyParts,
+                        selectedBodyParts
+                    ) { selected ->
+                        selectedBodyParts = selected
+                        bodyPartsDisplay.text = if (selected.isEmpty()) {
+                            "None selected"
+                        } else {
+                            selected.joinToString(", ")
+                        }
+                    }.show()
+                }
+            }
+        }
 
         AlertDialog.Builder(this)
             .setTitle("Add New Exercise")
-            .setView(input)
+            .setView(dialogView)
             .setPositiveButton("Add") { _, _ ->
-                val exerciseName = input.text.toString().trim()
+                val exerciseName = nameInput.text.toString().trim()
+                val category = categorySpinner.selectedItem.toString()
+                val bodyParts = selectedBodyParts.joinToString(", ")
+                val isBodyweight = bodyweightCheckbox.isChecked
+
                 if (exerciseName.isNotEmpty()) {
                     // Save to database then add to workout
                     lifecycleScope.launch(Dispatchers.IO) {
@@ -272,9 +319,10 @@ class WorkoutDetailActivity : AppCompatActivity() {
                         if (existing == null) {
                             val newExerciseName = ExerciseName(
                                 fullName = exerciseName,
-                                abbreviation = exerciseName.take(3).uppercase(),
-                                defaultBodyParts = "",
-                                category = "Other"
+                                abbreviation = exerciseName.split(" ").firstOrNull()?.take(3)?.uppercase() ?: "EX",
+                                defaultBodyParts = bodyParts,
+                                category = category,
+                                isBodyweightExercise = isBodyweight
                             )
                             db.workoutDao().insertExerciseName(newExerciseName)
                         }
@@ -283,6 +331,8 @@ class WorkoutDetailActivity : AppCompatActivity() {
                             addExerciseToWorkout(exerciseName)
                         }
                     }
+                } else {
+                    Toast.makeText(this, "Please enter a name", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -477,26 +527,67 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
 
     private fun showEditExerciseDialog(exercise: Exercise) {
-        val input = EditText(this)
-        input.setText(exercise.exerciseName)
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Get all available exercises from the library, sorted with custom order
+            val allExercises = db.workoutDao().getAllExerciseNamesSync()
+            val sortedExercises = allExercises.sortedWith(ExerciseSortHelper.exerciseComparator)
 
-        AlertDialog.Builder(this)
-            .setTitle("Edit Exercise Name")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                val newName = input.text.toString()
-                if (newName.isNotEmpty()) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val updated = exercise.copy(exerciseName = newName)
-                        db.workoutDao().updateExercise(updated)
-                        withContext(Dispatchers.Main) {
-                            loadExercises()
+            withContext(Dispatchers.Main) {
+                // Build list with category headers
+                val displayItems = mutableListOf<String>()
+                val exerciseNames = mutableListOf<String>()  // Actual names (no headers)
+
+                var lastCategory = ""
+                sortedExercises.forEach { item ->
+                    if (item.category != lastCategory) {
+                        // Add category header
+                        displayItems.add("--- ${item.category.uppercase()} ---")
+                        exerciseNames.add("")  // Placeholder for header
+                        lastCategory = item.category
+                    }
+                    displayItems.add("  ${item.fullName}")
+                    exerciseNames.add(item.fullName)
+                }
+
+                // Find current exercise index in the exerciseNames list (not displayItems)
+                val currentIndex = exerciseNames.indexOf(exercise.exerciseName).coerceAtLeast(0)
+
+                AlertDialog.Builder(this@WorkoutDetailActivity)
+                    .setTitle("Change Exercise")
+                    .setSingleChoiceItems(
+                        displayItems.toTypedArray(),
+                        currentIndex
+                    ) { dialog, which ->
+                        val selectedName = exerciseNames[which]
+
+                        if (selectedName.isEmpty()) {
+                            // Clicked on a header, do nothing
+                            return@setSingleChoiceItems
+                        }
+
+                        // Update the exercise with new name and body parts
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            // Get the selected exercise's default body parts
+                            val selectedExercise = allExercises.find { it.fullName == selectedName }
+                            val bodyParts = selectedExercise?.defaultBodyParts ?: exercise.bodyParts
+
+                            // Update the exercise
+                            val updated = exercise.copy(
+                                exerciseName = selectedName,
+                                bodyParts = bodyParts
+                            )
+                            db.workoutDao().updateExercise(updated)
+
+                            withContext(Dispatchers.Main) {
+                                loadExercises()
+                                dialog.dismiss()
+                            }
                         }
                     }
-                }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
     private fun showAddSetDialog(exerciseId: Long) {
