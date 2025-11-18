@@ -262,11 +262,9 @@ class WorkoutDetailActivity : AppCompatActivity() {
         val selectBodyPartsButton = dialogView.findViewById<Button>(R.id.selectBodyPartsButton)
         val bodyweightCheckbox = dialogView.findViewById<CheckBox>(R.id.bodyweightCheckbox)
         val mergeButton = dialogView.findViewById<Button>(R.id.mergeButton)
-        val deleteButton = dialogView.findViewById<Button>(R.id.deleteButton)
 
-        // Hide merge/delete buttons in add mode (these are for editing existing exercises)
+        // Hide merge buttons in add mode (these are for editing existing exercises)
         mergeButton.visibility = View.GONE
-        deleteButton.visibility = View.GONE
 
         // Setup category spinner
         val categories = listOf(

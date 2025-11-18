@@ -99,11 +99,9 @@ class ManageExercisesActivity : AppCompatActivity() {
         val selectBodyPartsButton = dialogView.findViewById<Button>(R.id.selectBodyPartsButton)
         val bodyweightCheckbox = dialogView.findViewById<CheckBox>(R.id.bodyweightCheckbox)
         val mergeButton = dialogView.findViewById<Button>(R.id.mergeButton)
-        val deleteButton = dialogView.findViewById<Button>(R.id.deleteButton)
 
-        // Hide merge/delete buttons in add mode
+        // Hide merge button in add mode
         mergeButton.visibility = View.GONE
-        deleteButton.visibility = View.GONE
 
         // Setup category spinner
         val categories = listOf(
@@ -207,11 +205,9 @@ class ManageExercisesActivity : AppCompatActivity() {
         val selectBodyPartsButton = dialogView.findViewById<Button>(R.id.selectBodyPartsButton)
         val bodyweightCheckbox = dialogView.findViewById<CheckBox>(R.id.bodyweightCheckbox)
         val mergeButton = dialogView.findViewById<Button>(R.id.mergeButton)
-        val deleteButton = dialogView.findViewById<Button>(R.id.deleteButton)
 
-        // Show merge/delete buttons in edit mode
+        // Show merge button in edit mode
         mergeButton.visibility = View.VISIBLE
-        deleteButton.visibility = View.VISIBLE
 
         // Pre-fill current values
         nameInput.setText(exercise.fullName)
@@ -265,14 +261,14 @@ class ManageExercisesActivity : AppCompatActivity() {
             showMergeTargetSelector(exercise)
         }
 
-        // Delete button handler
-        deleteButton.setOnClickListener {
-            confirmDeleteExercise(exercise)
-        }
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Edit Exercise")
             .setView(dialogView)
+            .setNeutralButton("Delete") { _, _ ->
+                confirmDeleteExercise(exercise)
+            }
+            .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
                 val newName = nameInput.text.toString().trim()
                 val newCategory = categorySpinner.selectedItem.toString()
@@ -285,7 +281,6 @@ class ManageExercisesActivity : AppCompatActivity() {
                     Toast.makeText(this, "Please enter a name", Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("Cancel", null)
             .create()
 
         dialog.show()
