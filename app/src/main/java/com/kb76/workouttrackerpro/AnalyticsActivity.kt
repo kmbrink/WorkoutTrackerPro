@@ -27,7 +27,7 @@ class AnalyticsActivity : AppCompatActivity() {
     private lateinit var db: WorkoutDatabase
     private var currentTimePeriod = 0
     private var trendsTimePeriod = 0
-    private var trendsMinReps = 8
+    private var trendsMinReps = 1
 
     // Auto-navigate to specific exercise if passed from intent
     private var autoOpenExerciseName: String? = null
@@ -85,28 +85,6 @@ class AnalyticsActivity : AppCompatActivity() {
         trendsTimePeriodSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 trendsTimePeriod = position
-                loadTrendsAndPRs()
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        val trendsMinRepsSpinner = findViewById<Spinner>(R.id.trendsMinRepsSpinner)
-        val repOptions = arrayOf("1+ reps", "3+ reps", "5+ reps", "8+ reps", "10+ reps")
-        val repsSpinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, repOptions)
-        repsSpinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        trendsMinRepsSpinner.adapter = repsSpinnerAdapter
-        trendsMinRepsSpinner.setSelection(3)
-
-        trendsMinRepsSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                trendsMinReps = when (position) {
-                    0 -> 1
-                    1 -> 3
-                    2 -> 5
-                    3 -> 8
-                    4 -> 10
-                    else -> 8
-                }
                 loadTrendsAndPRs()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}

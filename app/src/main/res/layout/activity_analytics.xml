@@ -350,12 +350,15 @@
                 android:text="Min Reps for PRs: "
                 android:textSize="14sp"
                 android:textColor="#666666"
-                android:layout_gravity="center_vertical" />
+                android:layout_gravity="center_vertical"
+                android:visibility="gone" />
 
             <Spinner
                 android:id="@+id/trendsMinRepsSpinner"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:visibility="gone"/>
+
         </LinearLayout>
 
 
