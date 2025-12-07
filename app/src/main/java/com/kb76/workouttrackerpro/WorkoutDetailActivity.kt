@@ -412,12 +412,17 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 ?: db.workoutDao().getExerciseNameByName(exerciseName)?.defaultBodyParts
                 ?: ""
 
-            // Create new exercise
+            // Determine order so this exercise is appended at the bottom
+            val currentExercises = db.workoutDao().getExercisesForWorkout(workoutId)
+            val maxOrder = currentExercises.maxOfOrNull { it.order } ?: -1
+
+            // Create new exercise with order = max + 1
             val newExercise = Exercise(
                 workoutId = workoutId,
                 exerciseName = exerciseName,
                 bodyParts = bodyParts,
-                comment = ""
+                comment = "",
+                order = maxOrder + 1
             )
             val exerciseId = db.workoutDao().insertExercise(newExercise)
 
@@ -436,11 +441,30 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 db.workoutDao().insertSet(newSet)
             }
 
+            // 🔁 RELOAD LIST DIRECTLY AFTER INSERT
+            // 🔁 RELOAD LIST DIRECTLY AFTER INSERT
+            val updatedExercises = db.workoutDao().getExercisesForWorkout(workoutId)
+            val exerciseIds = updatedExercises.map { it.id }
+            val setsMap = exerciseIds.associateWith { id ->
+                db.workoutDao().getSetsForExercise(id)
+            }
+
             withContext(Dispatchers.Main) {
-                loadExercises(scrollToBottom = true)
+                val exercisesWithSets = updatedExercises.map { exercise ->
+                    ExerciseWithSets(
+                        exercise = exercise,
+                        sets = setsMap[exercise.id].orEmpty()
+                    )
+                }
+                adapter.updateExercises(exercisesWithSets)
+                recyclerView.scrollToPosition(exercisesWithSets.size - 1)
             }
         }
     }
+
+
+
+
 
     private fun createBlankExercise(exerciseName: String) {
         lifecycleScope.launch(Dispatchers.IO) {
@@ -449,20 +473,44 @@ class WorkoutDetailActivity : AppCompatActivity() {
                 ?: db.workoutDao().getExerciseNameByName(exerciseName)?.defaultBodyParts
                 ?: ""
 
+            // Determine order so this exercise is appended at the bottom
+            val currentExercises = db.workoutDao().getExercisesForWorkout(workoutId)
+            val maxOrder = currentExercises.maxOfOrNull { it.order } ?: -1
+
             // Create new exercise with NO sets - user will add their own
             val newExercise = Exercise(
                 workoutId = workoutId,
                 exerciseName = exerciseName,
                 bodyParts = bodyParts,
-                comment = ""
+                comment = "",
+                order = maxOrder + 1
             )
             db.workoutDao().insertExercise(newExercise)
 
-            withContext(Dispatchers.Main) {
-                loadExercises(scrollToBottom = true)
+            // 🔁 RELOAD LIST DIRECTLY AFTER INSERT
+            val updatedExercises = db.workoutDao().getExercisesForWorkout(workoutId)
+            val exerciseIds = updatedExercises.map { it.id }
+            val setsMap = exerciseIds.associateWith { id ->
+                db.workoutDao().getSetsForExercise(id)
             }
+
+            withContext(Dispatchers.Main) {
+                val exercisesWithSets = updatedExercises.map { exercise ->
+                    ExerciseWithSets(
+                        exercise = exercise,
+                        sets = setsMap[exercise.id].orEmpty()
+                    )
+                }
+                adapter.updateExercises(exercisesWithSets)
+                recyclerView.scrollToPosition(exercisesWithSets.size - 1)
+            }
+
+
         }
     }
+
+
+
 
     private fun showExerciseHistoryDialog(exerciseName: String) {
         lifecycleScope.launch {

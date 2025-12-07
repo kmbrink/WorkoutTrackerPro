@@ -23,6 +23,10 @@ interface WorkoutDao {
     @Query("SELECT * FROM exercises WHERE workoutId = :workoutId ORDER BY `order`, id")
     suspend fun getExercisesForWorkout(workoutId: Long): List<Exercise>
 
+    // NEW: helper to append new exercises at the bottom of a workout
+    // @Query("SELECT COALESCE(MAX(`order`), -1) FROM exercises WHERE workoutId = :workoutId")
+    //suspend fun getMaxExerciseOrderForWorkout(workoutId: Long): Int
+
     // Flow version for reactive UI updates
     @Query("SELECT * FROM exercises WHERE workoutId = :workoutId ORDER BY `order`, id")
     fun observeExercisesForWorkout(workoutId: Long): Flow<List<Exercise>>
