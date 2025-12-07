@@ -337,6 +337,39 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
+        <!-- Edit Lifts Shown Button -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="12dp"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/editLiftsButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Edit Lifts Shown ▾"
+                android:textSize="14sp"
+                android:textColor="#2196F3"
+                android:padding="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground" />
+
+            <TextView
+                android:id="@+id/editLiftsInfoIcon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text=" ⓘ"
+                android:textSize="14sp"
+                android:textColor="#2196F3"
+                android:padding="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless" />
+        </LinearLayout>
+
         <!-- Min Reps Filter for PR Detection -->
         <LinearLayout
             android:layout_width="match_parent"

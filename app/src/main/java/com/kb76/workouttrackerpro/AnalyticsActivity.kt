@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import java.util.*
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -125,6 +127,40 @@ class AnalyticsActivity : AppCompatActivity() {
         val volumeInfoIcon = findViewById<TextView>(R.id.volumeInfoIcon)
         volumeInfoIcon.setOnClickListener {
             showVolumeExplanation()
+        }
+
+        // Setup Edit Lifts Shown button
+        val editLiftsButton = findViewById<TextView>(R.id.editLiftsButton)
+        android.util.Log.d("AnalyticsActivity", "editLiftsButton found: ${editLiftsButton != null}")
+
+        if (editLiftsButton == null) {
+            Toast.makeText(this, "ERROR: editLiftsButton not found in layout!", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Edit Lifts button initialized", Toast.LENGTH_SHORT).show()
+        }
+
+        editLiftsButton?.setOnClickListener {
+            android.util.Log.d("AnalyticsActivity", "Edit Lifts button clicked!")
+            Toast.makeText(this, "Button clicked!", Toast.LENGTH_SHORT).show()
+            try {
+                showLiftSelectionDialog()
+            } catch (e: Exception) {
+                android.util.Log.e("AnalyticsActivity", "Error showing dialog", e)
+                Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        val editLiftsInfoIcon = findViewById<TextView>(R.id.editLiftsInfoIcon)
+        android.util.Log.d("AnalyticsActivity", "editLiftsInfoIcon found: ${editLiftsInfoIcon != null}")
+        editLiftsInfoIcon?.setOnClickListener {
+            android.util.Log.d("AnalyticsActivity", "Info icon clicked!")
+            Toast.makeText(this, "Info icon clicked!", Toast.LENGTH_SHORT).show()
+            try {
+                showLiftSelectionInfo()
+            } catch (e: Exception) {
+                android.util.Log.e("AnalyticsActivity", "Error showing info", e)
+                Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
 
         // Data loading happens in onCreate after fixCategoriesIfNeeded() completes
@@ -758,24 +794,31 @@ class AnalyticsActivity : AppCompatActivity() {
         val container = findViewById<LinearLayout>(R.id.trendsContainer)
         container.removeAllViews()
 
-        if (trends.isEmpty()) {
+        // Filter trends to only show selected lifts
+        val selectedLifts = getSelectedTrendLifts()
+        val filteredTrends = trends.filter { trend ->
+            selectedLifts.contains(trend.exerciseName)
+        }
+
+        if (filteredTrends.isEmpty()) {
             val emptyText = TextView(this).apply {
-                text = "No exercise data for this period"
+                text = "No exercise data for selected lifts in this period.\n\nTap 'Edit Lifts Shown' to select lifts."
                 textSize = 14f
                 setTextColor(0xFF999999.toInt())
                 setPadding(0, 16, 0, 16)
+                gravity = android.view.Gravity.CENTER
             }
             container.addView(emptyText)
             return
         }
 
-        trends.forEach { trend ->
+        filteredTrends.forEach { trend ->
             displayTrendCard(container, trend)
         }
 
         // Auto-open chart for specific exercise if requested
         if (autoOpenExerciseName != null) {
-            val matchingTrend = trends.find { it.exerciseName == autoOpenExerciseName }
+            val matchingTrend = filteredTrends.find { it.exerciseName == autoOpenExerciseName }
             if (matchingTrend != null) {
                 // Clear the flag so it only auto-opens once
                 val exerciseName = autoOpenExerciseName
@@ -930,6 +973,80 @@ class AnalyticsActivity : AppCompatActivity() {
             .setMessage("Counts weight × reps for all working sets, including the main set of drop set and myorep exercises—but not the follow-up drops or myorep clusters.\n\n" +
                     "⚠️ Doesn't distinguish between bilateral and unilateral exercises (e.g., barbell vs dumbbell curls).\n\n" +
                     "💪 Fun to track, but not a perfect training metric!")
+            .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
+    private fun getSelectedTrendLifts(): Set<String> {
+        val prefs = getSharedPreferences("LiftLoggerPrefs", MODE_PRIVATE)
+        val savedLifts = prefs.getStringSet("selected_trend_lifts", null)
+
+        // Default to these lifts if nothing saved
+        return savedLifts ?: setOf(
+            "Bench Press",
+            "Incline Bench Press",
+            "Pull Up",
+            "Deadlift",
+            "Squat"
+        )
+    }
+
+    private fun saveSelectedTrendLifts(lifts: Set<String>) {
+        val prefs = getSharedPreferences("LiftLoggerPrefs", MODE_PRIVATE)
+        prefs.edit().putStringSet("selected_trend_lifts", lifts).apply()
+    }
+
+    private fun showLiftSelectionDialog() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                // Get all unique exercise names with categories from the database
+                // Use getAllExerciseNamesSync which returns the data sorted by category
+                val allExerciseNames = db.workoutDao().getAllExerciseNamesSync()
+
+                val liftInfoList = allExerciseNames.map { exercise ->
+                    LiftSelectionDialog.LiftInfo(
+                        name = exercise.fullName,
+                        category = exercise.category
+                    )
+                }
+
+                // Clean up selected lifts - remove any that no longer exist in database
+                val currentSelectedLifts = getSelectedTrendLifts()
+                val existingLiftNames = allExerciseNames.map { it.fullName }.toSet()
+                val cleanedSelectedLifts = currentSelectedLifts.filter { existingLiftNames.contains(it) }.toSet()
+
+                // Save cleaned list if anything was removed
+                if (cleanedSelectedLifts.size != currentSelectedLifts.size) {
+                    saveSelectedTrendLifts(cleanedSelectedLifts)
+                }
+
+                withContext(Dispatchers.Main) {
+                    val dialog = LiftSelectionDialog(
+                        this@AnalyticsActivity,
+                        liftInfoList,
+                        cleanedSelectedLifts
+                    ) { newSelection: Set<String> ->
+                        saveSelectedTrendLifts(newSelection)
+                        loadTrendsAndPRs() // Reload with new selection
+                    }
+
+                    dialog.show()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@AnalyticsActivity, "Error loading lifts", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun showLiftSelectionInfo() {
+        AlertDialog.Builder(this)
+            .setTitle("About Trends and PRs")
+            .setMessage("Choose which lifts appear in Trends and PRs.\n\n" +
+                    "Any lift (including new lifts) can be added to the Trends list by checking it in Edit Lifts Shown.\n\n" +
+                    "You can always view progress for any lift from a workout using History → View Progress for that lift within a workout.")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
     }

@@ -260,7 +260,21 @@ interface WorkoutDao {
     """)
     suspend fun getMaxWeightForExerciseOnDate(exerciseName: String, date: Long): Float?
 
-    @Query("SELECT * FROM exercise_names ORDER BY category, fullName")
+    @Query("""
+    SELECT * FROM exercise_names 
+    ORDER BY 
+        CASE category
+            WHEN 'Chest' THEN 1
+            WHEN 'Back' THEN 2
+            WHEN 'Legs' THEN 3
+            WHEN 'Shoulders' THEN 4
+            WHEN 'Arms' THEN 5
+            WHEN 'Core' THEN 6
+            WHEN 'Other' THEN 7
+            ELSE 8
+        END,
+        fullName
+""")
     suspend fun getAllExerciseNamesSync(): List<ExerciseName>
 
     @Query("SELECT COUNT(*) FROM exercises WHERE exerciseName = :exerciseName")
@@ -516,4 +530,6 @@ interface WorkoutDao {
         val date: Long,
         val bodyweight: Float
     )
+
+
 }
