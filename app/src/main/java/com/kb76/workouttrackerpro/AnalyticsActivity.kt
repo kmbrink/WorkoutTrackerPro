@@ -702,7 +702,7 @@ class AnalyticsActivity : AppCompatActivity() {
                         }
 
                         // Use split-average method for trend (more robust to outliers)
-                        val percentChange = if (exerciseWorkouts.size >= 4) {
+                        val (olderAvg1RM, recentAvg1RM, percentChange) = if (exerciseWorkouts.size >= 4) {
                             val dateRangeDays = (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
 
                             val (olderWorkouts, recentWorkouts) = if (dateRangeDays <= 10) {
@@ -725,23 +725,24 @@ class AnalyticsActivity : AppCompatActivity() {
                             if (olderWorkouts.isNotEmpty() && recentWorkouts.isNotEmpty()) {
                                 val recentAvg = recentWorkouts.map { calculate1RM(it.weight, it.reps) }.average().toFloat()
                                 val olderAvg = olderWorkouts.map { calculate1RM(it.weight, it.reps) }.average().toFloat()
-                                if (olderAvg > 0) ((recentAvg - olderAvg) / olderAvg * 100) else 0f
+                                val pctChange = if (olderAvg > 0) ((recentAvg - olderAvg) / olderAvg * 100) else 0f
+                                Triple(olderAvg, recentAvg, pctChange)
                             } else {
                                 // Fallback if split resulted in empty half
-                                val firstWeight = exerciseWorkouts.first().weight
-                                val lastWeight = exerciseWorkouts.last().weight
-                                if (firstWeight > 0) ((lastWeight - firstWeight) / firstWeight * 100) else 0f
+                                val first1RM = calculate1RM(exerciseWorkouts.first().weight, exerciseWorkouts.first().reps)
+                                val last1RM = calculate1RM(exerciseWorkouts.last().weight, exerciseWorkouts.last().reps)
+                                val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
+                                Triple(first1RM, last1RM, pctChange)
                             }
                         } else {
-                            // Fallback to first-to-last for small datasets
-                            val firstWeight = exerciseWorkouts.first().weight
-                            val lastWeight = exerciseWorkouts.last().weight
-                            if (firstWeight > 0) ((lastWeight - firstWeight) / firstWeight * 100) else 0f
+                            // Fallback to first-to-last for small datasets (< 4 workouts)
+                            val first1RM = calculate1RM(exerciseWorkouts.first().weight, exerciseWorkouts.first().reps)
+                            val last1RM = calculate1RM(exerciseWorkouts.last().weight, exerciseWorkouts.last().reps)
+                            val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
+                            Triple(first1RM, last1RM, pctChange)
                         }
 
-                        val firstWeight = exerciseWorkouts.first().weight
-                        val lastWeight = exerciseWorkouts.last().weight
-                        val weightChange = lastWeight - firstWeight
+                        val e1RMChange = recentAvg1RM - olderAvg1RM
 
                         val allTimeBest = db.workoutDao().getMaxWeightInRange(
                             exercise.exerciseName,
@@ -750,7 +751,7 @@ class AnalyticsActivity : AppCompatActivity() {
                             minReps
                         ) ?: 0f
 
-                        val isNewPR = lastWeight >= allTimeBest && allTimeBest > 0
+                        val isNewPR = exerciseWorkouts.last().weight >= allTimeBest && allTimeBest > 0
 
                         val daysBetween = if (exerciseWorkouts.size > 1) {
                             (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
@@ -767,9 +768,9 @@ class AnalyticsActivity : AppCompatActivity() {
                             exerciseName = exercise.exerciseName,
                             bodyParts = exerciseWorkouts.first().bodyParts,
                             setCount = exercise.setCount,
-                            firstWeight = firstWeight,
-                            lastWeight = lastWeight,
-                            weightChange = weightChange,
+                            firstWeight = olderAvg1RM,
+                            lastWeight = recentAvg1RM,
+                            weightChange = e1RMChange,
                             percentChange = percentChange,
                             isNewPR = isNewPR,
                             lastWorkoutDate = exerciseWorkouts.last().date,

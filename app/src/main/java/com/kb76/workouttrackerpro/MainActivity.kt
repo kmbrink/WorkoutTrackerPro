@@ -81,6 +81,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Reload workout list when returning to this activity
+        // This ensures the list updates after editing a workout
+        lifecycleScope.launch {
+            db.workoutDao().getAllWorkouts().collect { workouts ->
+                val workoutsWithDetails = workouts.map { workout ->
+                    val exercises = withContext(Dispatchers.IO) {
+                        db.workoutDao().getExercisesForWorkout(workout.id).map { exercise ->
+                            val sets = db.workoutDao().getSetsForExercise(exercise.id)
+                            ExerciseWithSets(exercise, sets)
+                        }
+                    }
+                    WorkoutWithDetails(workout, exercises)
+                }
+                adapter.updateWorkouts(workoutsWithDetails)
+            }
+        }
+    }
+
     private fun showNewWorkoutDialog() {
         lifecycleScope.launch {
             val lastWorkout = withContext(Dispatchers.IO) {
