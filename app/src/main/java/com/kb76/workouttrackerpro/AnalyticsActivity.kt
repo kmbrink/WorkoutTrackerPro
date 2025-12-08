@@ -681,14 +681,30 @@ class AnalyticsActivity : AppCompatActivity() {
                         val matchingExercise = exercises.firstOrNull { it.exerciseName == exercise.exerciseName } ?: continue
 
                         val sets = db.workoutDao().getSetsForExercise(matchingExercise.id)
-                        val bestSet = sets.filter { it.reps >= minReps }.maxByOrNull { it.weight }
+                        // Use the set with the highest estimated 1RM, not just heaviest weight
+                        val bestSet = sets
+                            .filter { it.reps >= minReps }
+                            .maxByOrNull {
+                                val totalWeight = if (it.weight == 0f && workout.bodyweight != null) {
+                                    // For bodyweight-only sets, use person's bodyweight
+                                    workout.bodyweight
+                                } else if (workout.bodyweight != null && it.weight > 0) {
+                                    // For weighted bodyweight exercises, use bodyweight + added weight
+                                    workout.bodyweight + it.weight
+                                } else {
+                                    // Regular weighted exercise
+                                    it.weight
+                                }
+                                calculate1RM(totalWeight, it.reps)
+                            }
 
                         if (bestSet != null) {
                             exerciseWorkouts.add(ExerciseWorkoutData(
                                 date = workout.date,
                                 weight = bestSet.weight,
                                 reps = bestSet.reps,
-                                bodyParts = matchingExercise.bodyParts
+                                bodyParts = matchingExercise.bodyParts,
+                                bodyweight = workout.bodyweight
                             ))
                         }
                     }
@@ -723,35 +739,81 @@ class AnalyticsActivity : AppCompatActivity() {
 
                             // Calculate averages if both halves have data
                             if (olderWorkouts.isNotEmpty() && recentWorkouts.isNotEmpty()) {
-                                val recentAvg = recentWorkouts.map { calculate1RM(it.weight, it.reps) }.average().toFloat()
-                                val olderAvg = olderWorkouts.map { calculate1RM(it.weight, it.reps) }.average().toFloat()
+                                val recentAvg = recentWorkouts.map { workout ->
+                                    val totalWeight = if (workout.bodyweight != null) {
+                                        workout.bodyweight + workout.weight
+                                    } else {
+                                        workout.weight
+                                    }
+                                    calculate1RM(totalWeight, workout.reps)
+                                }.average().toFloat()
+                                val olderAvg = olderWorkouts.map { workout ->
+                                    val totalWeight = if (workout.bodyweight != null) {
+                                        workout.bodyweight + workout.weight
+                                    } else {
+                                        workout.weight
+                                    }
+                                    calculate1RM(totalWeight, workout.reps)
+                                }.average().toFloat()
                                 val pctChange = if (olderAvg > 0) ((recentAvg - olderAvg) / olderAvg * 100) else 0f
                                 Triple(olderAvg, recentAvg, pctChange)
                             } else {
                                 // Fallback if split resulted in empty half
-                                val first1RM = calculate1RM(exerciseWorkouts.first().weight, exerciseWorkouts.first().reps)
-                                val last1RM = calculate1RM(exerciseWorkouts.last().weight, exerciseWorkouts.last().reps)
+                                val first = exerciseWorkouts.first()
+                                val last = exerciseWorkouts.last()
+                                val firstTotalWeight = if (first.bodyweight != null) first.bodyweight + first.weight else first.weight
+                                val lastTotalWeight = if (last.bodyweight != null) last.bodyweight + last.weight else last.weight
+                                val first1RM = calculate1RM(firstTotalWeight, first.reps)
+                                val last1RM = calculate1RM(lastTotalWeight, last.reps)
                                 val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
                                 Triple(first1RM, last1RM, pctChange)
                             }
                         } else {
                             // Fallback to first-to-last for small datasets (< 4 workouts)
-                            val first1RM = calculate1RM(exerciseWorkouts.first().weight, exerciseWorkouts.first().reps)
-                            val last1RM = calculate1RM(exerciseWorkouts.last().weight, exerciseWorkouts.last().reps)
+                            val first = exerciseWorkouts.first()
+                            val last = exerciseWorkouts.last()
+                            val firstTotalWeight = if (first.bodyweight != null) first.bodyweight + first.weight else first.weight
+                            val lastTotalWeight = if (last.bodyweight != null) last.bodyweight + last.weight else last.weight
+                            val first1RM = calculate1RM(firstTotalWeight, first.reps)
+                            val last1RM = calculate1RM(lastTotalWeight, last.reps)
                             val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
                             Triple(first1RM, last1RM, pctChange)
                         }
 
                         val e1RMChange = recentAvg1RM - olderAvg1RM
 
-                        val allTimeBest = db.workoutDao().getMaxWeightInRange(
+                        // Check for raw weight PR
+                        val allTimeBestWeight = db.workoutDao().getMaxWeightInRange(
                             exercise.exerciseName,
                             0,
                             endDate,
                             minReps
                         ) ?: 0f
 
-                        val isNewPR = exerciseWorkouts.last().weight >= allTimeBest && allTimeBest > 0
+                        val isRawWeightPR = exerciseWorkouts.last().weight >= allTimeBestWeight && allTimeBestWeight > 0
+
+                        // Check for e1RM PR
+                        val allTimeWorkouts = db.workoutDao().getWorkoutsInRange(0, endDate)
+                        var allTimeBestE1RM = 0f
+                        for (w in allTimeWorkouts) {
+                            val ex = db.workoutDao().getExercisesForWorkout(w.id)
+                            val matching = ex.firstOrNull { it.exerciseName == exercise.exerciseName } ?: continue
+                            val s = db.workoutDao().getSetsForExercise(matching.id)
+                            val best = s.filter { it.reps >= minReps }.maxByOrNull {
+                                val totalWeight = if (w.bodyweight != null) w.bodyweight + it.weight else it.weight
+                                calculate1RM(totalWeight, it.reps)
+                            }
+                            if (best != null) {
+                                val totalWeight = if (w.bodyweight != null) w.bodyweight + best.weight else best.weight
+                                val e1rm = calculate1RM(totalWeight, best.reps)
+                                if (e1rm > allTimeBestE1RM) allTimeBestE1RM = e1rm
+                            }
+                        }
+
+                        val last = exerciseWorkouts.last()
+                        val lastTotalWeight = if (last.bodyweight != null) last.bodyweight + last.weight else last.weight
+                        val lastE1RM = calculate1RM(lastTotalWeight, last.reps)
+                        val isE1RMPR = lastE1RM >= allTimeBestE1RM && allTimeBestE1RM > 0
 
                         val daysBetween = if (exerciseWorkouts.size > 1) {
                             (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
@@ -772,7 +834,8 @@ class AnalyticsActivity : AppCompatActivity() {
                             lastWeight = recentAvg1RM,
                             weightChange = e1RMChange,
                             percentChange = percentChange,
-                            isNewPR = isNewPR,
+                            isRawWeightPR = isRawWeightPR,
+                            isE1RMPR = isE1RMPR,
                             lastWorkoutDate = exerciseWorkouts.last().date,
                             avgFrequency = avgFrequency
                         ))
@@ -785,7 +848,7 @@ class AnalyticsActivity : AppCompatActivity() {
             // Sort by most recent workout first, then PRs, then % change
             trends.sortedWith(
                 compareByDescending<ExerciseTrend> { it.lastWorkoutDate }
-                    .thenByDescending { it.isNewPR }
+                    .thenByDescending { it.isRawWeightPR || it.isE1RMPR }
                     .thenByDescending { it.percentChange }
             )
         }
@@ -862,8 +925,18 @@ class AnalyticsActivity : AppCompatActivity() {
         exerciseNameText.text = "$emoji ${trend.exerciseName.uppercase()}"
 
         when {
-            trend.isNewPR -> {
-                statusBadge.text = "★ NEW PR"
+            trend.isRawWeightPR && trend.isE1RMPR -> {
+                statusBadge.text = "★ NEW PR (Raw + e1RM)"
+                statusBadge.setTextColor(Color.parseColor("#4CAF50"))
+                statusBadge.visibility = View.VISIBLE
+            }
+            trend.isRawWeightPR -> {
+                statusBadge.text = "★ NEW RAW PR"
+                statusBadge.setTextColor(Color.parseColor("#4CAF50"))
+                statusBadge.visibility = View.VISIBLE
+            }
+            trend.isE1RMPR -> {
+                statusBadge.text = "★ NEW e1RM PR"
                 statusBadge.setTextColor(Color.parseColor("#4CAF50"))
                 statusBadge.visibility = View.VISIBLE
             }
@@ -950,7 +1023,8 @@ class AnalyticsActivity : AppCompatActivity() {
         val lastWeight: Float,
         val weightChange: Float,
         val percentChange: Float,
-        val isNewPR: Boolean,
+        val isRawWeightPR: Boolean,
+        val isE1RMPR: Boolean,
         val lastWorkoutDate: Long,
         val avgFrequency: Float
     )
@@ -959,7 +1033,8 @@ class AnalyticsActivity : AppCompatActivity() {
         val date: Long,
         val weight: Float,
         val reps: Int,
-        val bodyParts: String
+        val bodyParts: String,
+        val bodyweight: Float?
     )
 
     // Calculate estimated 1RM using Epley formula
