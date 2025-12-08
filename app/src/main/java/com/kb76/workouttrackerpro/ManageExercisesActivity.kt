@@ -20,6 +20,7 @@ class ManageExercisesActivity : AppCompatActivity() {
     private lateinit var db: WorkoutDatabase
     private lateinit var adapter: ExercisesAdapter
     private var allExercises = listOf<ExerciseName>()
+    private val expandedCategories = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,14 +72,57 @@ class ManageExercisesActivity : AppCompatActivity() {
 
             withContext(Dispatchers.Main) {
                 adapter = ExercisesAdapter(
-                    exercises = allExercises,
-                    onLongClick = { exercise ->
+                    items = buildDisplayItems(),
+                    onCategoryClick = { category ->
+                        if (expandedCategories.contains(category)) {
+                            expandedCategories.remove(category)
+                        } else {
+                            expandedCategories.add(category)
+                        }
+                        adapter.updateItems(buildDisplayItems())
+                    },
+                    onExerciseLongClick = { exercise ->
                         showEditExerciseDialog(exercise)
                     }
                 )
                 findViewById<RecyclerView>(R.id.exercisesRecyclerView).adapter = adapter
             }
         }
+    }
+
+    private fun buildDisplayItems(): List<DisplayItem> {
+        val items = mutableListOf<DisplayItem>()
+
+        // Group exercises by category and sort by custom order
+        val exercisesByCategory = allExercises
+            .groupBy { it.category }
+            .toSortedMap(CategoryOrderHelper.categoryComparator)
+
+        exercisesByCategory.forEach { (category, exercises) ->
+            items.add(DisplayItem.Category(
+                name = category,
+                isExpanded = expandedCategories.contains(category)
+            ))
+
+            if (expandedCategories.contains(category)) {
+                exercises.forEach { exercise ->
+                    items.add(DisplayItem.Exercise(exercise = exercise))
+                }
+            }
+        }
+
+        return items
+    }
+
+    sealed class DisplayItem {
+        data class Category(
+            val name: String,
+            val isExpanded: Boolean
+        ) : DisplayItem()
+
+        data class Exercise(
+            val exercise: ExerciseName
+        ) : DisplayItem()
     }
 
     /**
@@ -458,99 +502,87 @@ class ManageExercisesActivity : AppCompatActivity() {
 
     // RecyclerView Adapter
     class ExercisesAdapter(
-        private val exercises: List<ExerciseName>,
-        private val onLongClick: (ExerciseName) -> Unit
-    ) : RecyclerView.Adapter<ExercisesAdapter.ViewHolder>() {
+        private var items: List<DisplayItem>,
+        private val onCategoryClick: (String) -> Unit,
+        private val onExerciseLongClick: (ExerciseName) -> Unit
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-            val layoutId = if (viewType == VIEW_TYPE_HEADER) {
-                R.layout.item_category_header
-            } else {
-                R.layout.item_exercise
-            }
-            val view = LayoutInflater.from(parent.context).inflate(layoutId, parent, false)
-            return ViewHolder(view, viewType)
+        companion object {
+            private const val TYPE_CATEGORY = 0
+            private const val TYPE_EXERCISE = 1
         }
 
-        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-            val exercise = exercises[position]
-            holder.bind(exercise)
+        fun updateItems(newItems: List<DisplayItem>) {
+            items = newItems
+            notifyDataSetChanged()
         }
-
-        override fun getItemCount() = exercises.size
 
         override fun getItemViewType(position: Int): Int {
-            // First item is always a header
-            if (position == 0) {
-                return VIEW_TYPE_HEADER
-            }
-
-            // Check if category changed from previous item
-            val currentExercise = exercises[position]
-            val previousExercise = exercises[position - 1]
-
-            return if (currentExercise.category != previousExercise.category) {
-                VIEW_TYPE_HEADER
-            } else {
-                VIEW_TYPE_EXERCISE
+            return when (items[position]) {
+                is DisplayItem.Category -> TYPE_CATEGORY
+                is DisplayItem.Exercise -> TYPE_EXERCISE
             }
         }
 
-        inner class ViewHolder(
-            itemView: View,
-            private val viewType: Int
-        ) : RecyclerView.ViewHolder(itemView) {
-
-            fun bind(exercise: ExerciseName) {
-                if (viewType == VIEW_TYPE_HEADER) {
-                    // Category header
-                    itemView.findViewById<TextView>(R.id.categoryName).text = exercise.category
-                    // Also show the first exercise in this category
-                    itemView.findViewById<TextView>(R.id.exerciseName)?.apply {
-                        text = exercise.fullName
-                        setOnLongClickListener {
-                            onLongClick(exercise)
-                            true
-                        }
-                    }
-                    itemView.findViewById<TextView>(R.id.exerciseBodyParts)?.apply {
-                        text = if (exercise.defaultBodyParts.isNotEmpty()) {
-                            " - ${exercise.defaultBodyParts}"
-                        } else {
-                            ""
-                        }
-                        setOnLongClickListener {
-                            onLongClick(exercise)
-                            true
-                        }
-                    }
-                } else {
-                    // Regular exercise item
-                    itemView.findViewById<TextView>(R.id.exerciseName).apply {
-                        text = exercise.fullName
-                        setOnLongClickListener {
-                            onLongClick(exercise)
-                            true
-                        }
-                    }
-                    itemView.findViewById<TextView>(R.id.exerciseBodyParts).apply {
-                        text = if (exercise.defaultBodyParts.isNotEmpty()) {
-                            " - ${exercise.defaultBodyParts}"
-                        } else {
-                            ""
-                        }
-                        setOnLongClickListener {
-                            onLongClick(exercise)
-                            true
-                        }
-                    }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            return when (viewType) {
+                TYPE_CATEGORY -> {
+                    val view = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_lift_category, parent, false)
+                    CategoryViewHolder(view)
+                }
+                else -> {
+                    val view = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_exercise, parent, false)
+                    ExerciseViewHolder(view)
                 }
             }
         }
 
-        companion object {
-            private const val VIEW_TYPE_HEADER = 0
-            private const val VIEW_TYPE_EXERCISE = 1
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val item = items[position]) {
+                is DisplayItem.Category -> {
+                    (holder as CategoryViewHolder).bind(item, onCategoryClick)
+                }
+                is DisplayItem.Exercise -> {
+                    (holder as ExerciseViewHolder).bind(item.exercise, onExerciseLongClick)
+                }
+            }
+        }
+
+        override fun getItemCount() = items.size
+
+        class CategoryViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            private val categoryName: TextView = view.findViewById(R.id.categoryName)
+            private val expandIcon: TextView = view.findViewById(R.id.expandIcon)
+
+            fun bind(category: DisplayItem.Category, onClick: (String) -> Unit) {
+                categoryName.text = category.name
+                expandIcon.text = if (category.isExpanded) "▾" else "▸"
+
+                itemView.setOnClickListener {
+                    onClick(category.name)
+                }
+            }
+        }
+
+        class ExerciseViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            private val exerciseName: TextView = view.findViewById(R.id.exerciseName)
+            private val exerciseBodyParts: TextView = view.findViewById(R.id.exerciseBodyParts)
+
+            fun bind(exercise: ExerciseName, onLongClick: (ExerciseName) -> Unit) {
+                exerciseName.text = exercise.fullName
+                exerciseBodyParts.text = if (exercise.defaultBodyParts.isNotEmpty()) {
+                    " - ${exercise.defaultBodyParts}"
+                } else {
+                    ""
+                }
+
+                itemView.setOnLongClickListener {
+                    onLongClick(exercise)
+                    true
+                }
+            }
         }
     }
 }

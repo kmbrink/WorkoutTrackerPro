@@ -11,7 +11,7 @@ import androidx.room.migration.Migration
 
 @Database(
     entities = [Workout::class, Exercise::class, ExerciseSet::class, ExerciseName::class, ExerciseBodyPart::class, BodyPart::class],
-    version = 9,  // UPDATED VERSION FOR EXERCISE ORDER (DRAG-AND-DROP)
+    version = 10,  // UPDATED VERSION FOR BODY PART CATEGORIES
     exportSchema = false
 )
 abstract class WorkoutDatabase : RoomDatabase() {
@@ -129,6 +129,46 @@ abstract class WorkoutDatabase : RoomDatabase() {
             }
         }
 
+        // NEW: MIGRATION FOR BODY PART CATEGORIES
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Add category column to body_parts table
+                database.execSQL(
+                    "ALTER TABLE body_parts ADD COLUMN category TEXT NOT NULL DEFAULT 'Other'"
+                )
+
+                // Auto-categorize existing body parts based on their names
+                val categoryMapping = mapOf(
+                    "Biceps" to "Arms",
+                    "Triceps" to "Arms",
+                    "Forearms" to "Arms",
+                    "Back" to "Back",
+                    "Lats" to "Back",
+                    "Traps" to "Back",
+                    "Chest" to "Chest",
+                    "Front Delts" to "Shoulders",
+                    "Side Delts" to "Shoulders",
+                    "Rear Delts" to "Shoulders",
+                    "Quads" to "Legs",
+                    "Hamstrings" to "Legs",
+                    "Glutes" to "Legs",
+                    "Calves" to "Legs",
+                    "Abs" to "Core",
+                    "Obliques" to "Core"
+                )
+
+                // Update each body part with its category
+                categoryMapping.forEach { (name, category) ->
+                    database.execSQL(
+                        "UPDATE body_parts SET category = ? WHERE name = ?",
+                        arrayOf(category, name)
+                    )
+                }
+
+                // Any body parts not in the mapping stay as "Other" (the default)
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope): WorkoutDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -136,7 +176,7 @@ abstract class WorkoutDatabase : RoomDatabase() {
                     WorkoutDatabase::class.java,
                     "workout_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .addCallback(WorkoutDatabaseCallback(scope))
                     .build()
 
@@ -156,18 +196,30 @@ abstract class WorkoutDatabase : RoomDatabase() {
 
             suspend fun populateDatabase(dao: WorkoutDao) {
                 // ========== BODY PARTS ==========
-                val bodyParts = listOf(
-                    "Chest", "Back", "Traps", "Lats", "Front Delts", "Side Delts", "Rear Delts",
-                    "Biceps", "Triceps", "Forearms",
-                    "Quads", "Hamstrings", "Glutes", "Calves",
-                    "Abs"
+                val bodyPartsWithCategories = listOf(
+                    "Chest" to "Chest",
+                    "Back" to "Back",
+                    "Traps" to "Back",
+                    "Lats" to "Back",
+                    "Front Delts" to "Shoulders",
+                    "Side Delts" to "Shoulders",
+                    "Rear Delts" to "Shoulders",
+                    "Biceps" to "Arms",
+                    "Triceps" to "Arms",
+                    "Forearms" to "Arms",
+                    "Quads" to "Legs",
+                    "Hamstrings" to "Legs",
+                    "Glutes" to "Legs",
+                    "Calves" to "Legs",
+                    "Abs" to "Core"
                 )
-                bodyParts.forEachIndexed { index, name ->
+                bodyPartsWithCategories.forEachIndexed { index, (name, category) ->
                     dao.insertBodyPart(BodyPart(
                         name = name,
                         isActive = true,
                         sortOrder = index,
-                        isCustom = false
+                        isCustom = false,
+                        category = category
                     ))
                 }
 

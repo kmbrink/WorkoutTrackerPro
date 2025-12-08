@@ -73,21 +73,10 @@ class LiftSelectionDialog(
     private fun buildDisplayItems(): List<DisplayItem> {
         val items = mutableListOf<DisplayItem>()
 
-        // Define custom category order (Core and Other at bottom)
-        val categoryOrder = mapOf(
-            "Chest" to 1,
-            "Back" to 2,
-            "Legs" to 3,
-            "Shoulders" to 4,
-            "Arms" to 5,
-            "Core" to 6,
-            "Other" to 7
-        )
-
         // Group lifts by category and sort by custom order
         val liftsByCategory = allLifts
             .groupBy { it.category }
-            .toSortedMap(compareBy { categoryOrder[it] ?: 99 })
+            .toSortedMap(CategoryOrderHelper.categoryComparator)
 
         liftsByCategory.forEach { (category, lifts) ->
             items.add(DisplayItem.Category(

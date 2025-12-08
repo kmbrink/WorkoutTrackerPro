@@ -3,14 +3,16 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:padding="16dp"
+    android:paddingStart="48dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="16dp"
     android:background="?attr/selectableItemBackground">
 
     <TextView
         android:id="@+id/exerciseName"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Bench Press"
         android:textSize="16sp"
         android:textColor="?android:attr/textColorPrimary" />
 
@@ -19,7 +21,6 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:text=" - Chest, Triceps"
         android:textSize="14sp"
         android:textColor="?android:attr/textColorSecondary"
         android:layout_marginStart="4dp" />

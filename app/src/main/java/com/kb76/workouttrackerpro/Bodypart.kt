@@ -10,5 +10,6 @@ data class BodyPart(
     val name: String,
     val isActive: Boolean = true,
     val sortOrder: Int = 0,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val category: String = "Other"  // NEW: Category field for grouping
 )

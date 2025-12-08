@@ -52,48 +52,52 @@ class ManageBodyPartsActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val bodyParts = db.workoutDao().getAllBodyParts()
 
-            // Sort: Active first, then by sortOrder
-            val sortedList = ArrayList<BodyPart>()
-            sortedList.addAll(bodyParts)
-            java.util.Collections.sort(sortedList) { bp1, bp2 ->
-                // First sort by isActive (true first)
-                val activeCompare = bp2.isActive.compareTo(bp1.isActive)
-                if (activeCompare != 0) {
-                    activeCompare
-                } else {
-                    // Then by sortOrder
-                    bp1.sortOrder.compareTo(bp2.sortOrder)
-                }
-            }
+            // Group by category
+            val categoryMap = bodyParts.groupBy { it.category }
 
-            // Build display list with headers
+            // Build display list with categories
             val displayList = mutableListOf<BodyPartDisplayItem>()
 
             // Add instructions
             displayList.add(BodyPartDisplayItem.Instructions)
 
-            // Add active section
-            val activeItems = sortedList.filter { it.isActive }
-            if (activeItems.isNotEmpty()) {
-                displayList.add(BodyPartDisplayItem.SectionHeader("ACTIVE"))
-                activeItems.forEach { displayList.add(BodyPartDisplayItem.BodyPartItem(it)) }
-            }
+            // Get ordered categories
+            val orderedCategories = categoryMap.keys.sortedWith(CategoryOrderHelper.categoryComparator)
 
-            // Add hidden section
-            val hiddenItems = sortedList.filter { !it.isActive }
-            if (hiddenItems.isNotEmpty()) {
-                displayList.add(BodyPartDisplayItem.SectionHeader("HIDDEN"))
-                hiddenItems.forEach { displayList.add(BodyPartDisplayItem.BodyPartItem(it)) }
+            // Add each category
+            orderedCategories.forEach { category ->
+                val partsInCategory = categoryMap[category] ?: emptyList()
+
+                // Sort within category: active first, then by sortOrder
+                val sortedParts = partsInCategory.sortedWith(compareBy<BodyPart> { !it.isActive }.thenBy { it.sortOrder })
+
+                val activeCount = sortedParts.count { it.isActive }
+                val hiddenCount = sortedParts.count { !it.isActive }
+
+                // Add category header
+                displayList.add(
+                    BodyPartDisplayItem.CategoryHeader(
+                        category = category,
+                        activeCount = activeCount,
+                        hiddenCount = hiddenCount,
+                        isExpanded = false
+                    )
+                )
             }
 
             withContext(Dispatchers.Main) {
                 adapter = BodyPartsAdapter(
                     items = displayList,
+                    allBodyParts = categoryMap,
                     onLongClick = { bodyPart ->
                         showEditBodyPartDialog(bodyPart)
                     },
                     onToggle = { bodyPart ->
                         toggleBodyPart(bodyPart)
+                    },
+                    onCategoryClick = { position ->
+                        // Toggle expand/collapse
+                        adapter.toggleCategory(position)
                     }
                 )
                 findViewById<RecyclerView>(R.id.bodyPartsRecyclerView).adapter = adapter
@@ -104,6 +108,12 @@ class ManageBodyPartsActivity : AppCompatActivity() {
     // Sealed class for different item types
     sealed class BodyPartDisplayItem {
         object Instructions : BodyPartDisplayItem()
+        data class CategoryHeader(
+            val category: String,
+            val activeCount: Int,
+            val hiddenCount: Int,
+            var isExpanded: Boolean = false
+        ) : BodyPartDisplayItem()
         data class SectionHeader(val title: String) : BodyPartDisplayItem()
         data class BodyPartItem(val bodyPart: BodyPart) : BodyPartDisplayItem()
     }
@@ -206,14 +216,12 @@ class ManageBodyPartsActivity : AppCompatActivity() {
             .setView(dialogView)
             .setNegativeButton("Cancel", null)
 
-        // Only show Save button for custom body parts
+        // Add save/delete buttons for custom body parts
         if (bodyPart.isCustom) {
             builder.setPositiveButton("Save") { _, _ ->
                 val newName = nameInput.text.toString().trim()
                 if (newName.isNotEmpty() && newName != bodyPart.name) {
-                    renameBodyPart(bodyPart, newName)
-                } else if (newName.isEmpty()) {
-                    Toast.makeText(this, "Name cannot be empty", Toast.LENGTH_SHORT).show()
+                    updateBodyPartName(bodyPart, newName)
                 }
             }
             builder.setNeutralButton("Delete") { _, _ ->
@@ -224,7 +232,7 @@ class ManageBodyPartsActivity : AppCompatActivity() {
         builder.show()
     }
 
-    private fun renameBodyPart(bodyPart: BodyPart, newName: String) {
+    private fun updateBodyPartName(bodyPart: BodyPart, newName: String) {
         lifecycleScope.launch(Dispatchers.IO) {
             // Check if new name already exists
             val existing = db.workoutDao().getAllBodyParts().find {
@@ -242,14 +250,8 @@ class ManageBodyPartsActivity : AppCompatActivity() {
                 return@launch
             }
 
-            // Update body part name
-            val updated = bodyPart.copy(name = newName)
-            db.workoutDao().updateBodyPart(updated)
-
             // Update all exercise_names that reference this body part
             val allExerciseNames = db.workoutDao().getAllExerciseNamesSync()
-            var updatedCount = 0
-
             allExerciseNames.forEach { exerciseName ->
                 val bodyParts = exerciseName.defaultBodyParts
                     .split(",")
@@ -260,16 +262,19 @@ class ManageBodyPartsActivity : AppCompatActivity() {
                     val index = bodyParts.indexOf(bodyPart.name)
                     bodyParts[index] = newName
                     val updatedBodyParts = bodyParts.joinToString(", ")
-                    val updatedExerciseName = exerciseName.copy(defaultBodyParts = updatedBodyParts)
-                    db.workoutDao().updateExerciseName(updatedExerciseName)
-                    updatedCount++
+                    val updated = exerciseName.copy(defaultBodyParts = updatedBodyParts)
+                    db.workoutDao().updateExerciseName(updated)
                 }
             }
+
+            // Update the body part
+            val updated = bodyPart.copy(name = newName)
+            db.workoutDao().updateBodyPart(updated)
 
             withContext(Dispatchers.Main) {
                 Toast.makeText(
                     this@ManageBodyPartsActivity,
-                    "Renamed to '$newName'. $updatedCount exercises updated.",
+                    "Renamed to '$newName'",
                     Toast.LENGTH_SHORT
                 ).show()
                 loadBodyParts()
@@ -277,37 +282,36 @@ class ManageBodyPartsActivity : AppCompatActivity() {
         }
     }
 
-    private fun showMergeBodyPartPicker(sourceBodyPart: BodyPart) {
+    private fun showMergeBodyPartPicker(source: BodyPart) {
         lifecycleScope.launch(Dispatchers.IO) {
-            // Get current checkbox states from the adapter
-            val currentActiveStates = adapter.getCurrentActiveStates()
+            // Get current states from adapter
+            val currentStates = adapter.getCurrentActiveStates()
 
-            // Get all body parts except the source, filtered by CURRENT checkbox state
-            val targetBodyParts = adapter.items
-                .filterIsInstance<BodyPartDisplayItem.BodyPartItem>()
-                .map { it.bodyPart }
-                .filter { it.id != sourceBodyPart.id }
-                .filter { currentActiveStates[it.id] == true }  // Use current checkbox state
-                .sortedBy { it.name }
+            // Get all body parts, filtering out the source
+            val allBodyParts = db.workoutDao().getAllBodyParts()
+                .filter { it.id != source.id }
+                .filter { currentStates[it.id] == true }  // Only show active
+                .sortedBy { it.sortOrder }
 
-            if (targetBodyParts.isEmpty()) {
+            if (allBodyParts.isEmpty()) {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         this@ManageBodyPartsActivity,
-                        "No active body parts available to merge into",
+                        "No other active body parts available",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
                 return@launch
             }
 
+            val names = allBodyParts.map { it.name }.toTypedArray()
+
             withContext(Dispatchers.Main) {
-                val bodyPartNames = targetBodyParts.map { it.name }.toTypedArray()
                 AlertDialog.Builder(this@ManageBodyPartsActivity)
-                    .setTitle("Select Target Body Part")
-                    .setItems(bodyPartNames) { _, which ->
-                        val targetBodyPart = targetBodyParts[which]
-                        confirmMerge(sourceBodyPart, targetBodyPart)
+                    .setTitle("Merge '${source.name}' into...")
+                    .setItems(names) { _, which ->
+                        val target = allBodyParts[which]
+                        confirmMerge(source, target)
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
@@ -317,15 +321,12 @@ class ManageBodyPartsActivity : AppCompatActivity() {
 
     private fun confirmMerge(source: BodyPart, target: BodyPart) {
         AlertDialog.Builder(this)
-            .setTitle("Merge Body Parts?")
+            .setTitle("Confirm Merge")
             .setMessage(
                 "Merge '${source.name}' into '${target.name}'?\n\n" +
-                        "This will update all exercises.\n\n" +
-                        if (source.isCustom) {
-                            "• '${source.name}' will be deleted"
-                        } else {
-                            "• '${source.name}' will be hidden"
-                        }
+                        "This will:\n" +
+                        "• Update all exercises using '${source.name}' to use '${target.name}'\n" +
+                        if (source.isCustom) "• Delete '${source.name}'" else "• Hide '${source.name}'"
             )
             .setPositiveButton("Merge") { _, _ ->
                 mergeBodyParts(source, target)
@@ -413,33 +414,108 @@ class ManageBodyPartsActivity : AppCompatActivity() {
 
     // RecyclerView Adapter
     class BodyPartsAdapter(
-        val items: List<BodyPartDisplayItem>,
+        private var items: List<BodyPartDisplayItem>,
+        private val allBodyParts: Map<String, List<BodyPart>>,
         private val onLongClick: (BodyPart) -> Unit,
-        private val onToggle: (BodyPart) -> Unit
+        private val onToggle: (BodyPart) -> Unit,
+        private val onCategoryClick: (Int) -> Unit
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         // Track current checkbox states (id -> isActive)
         private val currentActiveStates = mutableMapOf<Long, Boolean>()
 
+        // Mutable list for expand/collapse
+        private val displayItems = items.toMutableList()
+
+        // Track which categories are expanded
+        private val expandedCategories = mutableSetOf<String>()
+
         init {
             // Initialize with current database state
-            items.filterIsInstance<BodyPartDisplayItem.BodyPartItem>().forEach {
-                currentActiveStates[it.bodyPart.id] = it.bodyPart.isActive
+            allBodyParts.values.flatten().forEach {
+                currentActiveStates[it.id] = it.isActive
             }
         }
 
         // Expose current states for merge picker
         fun getCurrentActiveStates(): Map<Long, Boolean> = currentActiveStates.toMap()
 
+        fun toggleCategory(position: Int) {
+            val item = displayItems[position] as? BodyPartDisplayItem.CategoryHeader ?: return
+
+            val category = item.category
+            val isExpanded = expandedCategories.contains(category)
+
+            if (isExpanded) {
+                // Collapse - remove body part items and section headers
+                expandedCategories.remove(category)
+
+                // Find all items to remove (everything between this category and the next category/end)
+                val itemsToRemove = mutableListOf<Int>()
+                var i = position + 1
+                while (i < displayItems.size) {
+                    val currentItem = displayItems[i]
+                    when (currentItem) {
+                        is BodyPartDisplayItem.CategoryHeader -> break  // Stop at next category
+                        is BodyPartDisplayItem.Instructions -> break    // Stop at instructions
+                        else -> {
+                            itemsToRemove.add(i)
+                            i++
+                        }
+                    }
+                }
+
+                // Remove in reverse order to maintain indices
+                for (idx in itemsToRemove.reversed()) {
+                    displayItems.removeAt(idx)
+                }
+
+                notifyItemChanged(position)
+                if (itemsToRemove.isNotEmpty()) {
+                    notifyItemRangeRemoved(position + 1, itemsToRemove.size)
+                }
+            } else {
+                // Expand - add body part items with section headers
+                expandedCategories.add(category)
+                val partsInCategory = allBodyParts[category] ?: emptyList()
+                val sortedParts = partsInCategory.sortedWith(compareBy<BodyPart> { !it.isActive }.thenBy { it.sortOrder })
+
+                val activeParts = sortedParts.filter { it.isActive }
+                val hiddenParts = sortedParts.filter { !it.isActive }
+
+                val newItems = mutableListOf<BodyPartDisplayItem>()
+
+                // Add active section
+                if (activeParts.isNotEmpty()) {
+                    newItems.add(BodyPartDisplayItem.SectionHeader("ACTIVE"))
+                    activeParts.forEach { newItems.add(BodyPartDisplayItem.BodyPartItem(it)) }
+                }
+
+                // Add hidden section
+                if (hiddenParts.isNotEmpty()) {
+                    newItems.add(BodyPartDisplayItem.SectionHeader("HIDDEN"))
+                    hiddenParts.forEach { newItems.add(BodyPartDisplayItem.BodyPartItem(it)) }
+                }
+
+                displayItems.addAll(position + 1, newItems)
+                notifyItemChanged(position)
+                if (newItems.isNotEmpty()) {
+                    notifyItemRangeInserted(position + 1, newItems.size)
+                }
+            }
+        }
+
         companion object {
             const val VIEW_TYPE_INSTRUCTIONS = 0
-            const val VIEW_TYPE_SECTION_HEADER = 1
-            const val VIEW_TYPE_BODY_PART = 2
+            const val VIEW_TYPE_CATEGORY_HEADER = 1
+            const val VIEW_TYPE_SECTION_HEADER = 2
+            const val VIEW_TYPE_BODY_PART = 3
         }
 
         override fun getItemViewType(position: Int): Int {
-            return when (items[position]) {
+            return when (displayItems[position]) {
                 is BodyPartDisplayItem.Instructions -> VIEW_TYPE_INSTRUCTIONS
+                is BodyPartDisplayItem.CategoryHeader -> VIEW_TYPE_CATEGORY_HEADER
                 is BodyPartDisplayItem.SectionHeader -> VIEW_TYPE_SECTION_HEADER
                 is BodyPartDisplayItem.BodyPartItem -> VIEW_TYPE_BODY_PART
             }
@@ -451,6 +527,11 @@ class ManageBodyPartsActivity : AppCompatActivity() {
                     val view = LayoutInflater.from(parent.context)
                         .inflate(R.layout.item_body_part_instructions, parent, false)
                     InstructionsViewHolder(view)
+                }
+                VIEW_TYPE_CATEGORY_HEADER -> {
+                    val view = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_body_part_category_header, parent, false)
+                    CategoryHeaderViewHolder(view)
                 }
                 VIEW_TYPE_SECTION_HEADER -> {
                     val view = LayoutInflater.from(parent.context)
@@ -466,9 +547,12 @@ class ManageBodyPartsActivity : AppCompatActivity() {
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            when (val item = items[position]) {
+            when (val item = displayItems[position]) {
                 is BodyPartDisplayItem.Instructions -> {
                     // No binding needed
+                }
+                is BodyPartDisplayItem.CategoryHeader -> {
+                    (holder as CategoryHeaderViewHolder).bind(item, position)
                 }
                 is BodyPartDisplayItem.SectionHeader -> {
                     (holder as SectionHeaderViewHolder).bind(item.title)
@@ -479,10 +563,36 @@ class ManageBodyPartsActivity : AppCompatActivity() {
             }
         }
 
-        override fun getItemCount() = items.size
+        override fun getItemCount() = displayItems.size
 
         // ViewHolder for instructions
         class InstructionsViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView)
+
+        // ViewHolder for category headers
+        inner class CategoryHeaderViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            private val categoryName: TextView = itemView.findViewById(R.id.categoryName)
+            private val categoryCount: TextView = itemView.findViewById(R.id.categoryCount)
+            private val expandIcon: ImageView = itemView.findViewById(R.id.expandIcon)
+
+            fun bind(item: BodyPartDisplayItem.CategoryHeader, position: Int) {
+                categoryName.text = item.category
+
+                val totalCount = item.activeCount + item.hiddenCount
+                categoryCount.text = "$totalCount (${item.activeCount} active, ${item.hiddenCount} hidden)"
+
+                // Check the expandedCategories set, not item.isExpanded
+                val isExpanded = expandedCategories.contains(item.category)
+                expandIcon.rotation = if (isExpanded) 180f else 0f
+
+                itemView.setOnClickListener {
+                    // Use bindingAdapterPosition to get current position after list changes
+                    val currentPosition = bindingAdapterPosition
+                    if (currentPosition != RecyclerView.NO_POSITION) {
+                        onCategoryClick(currentPosition)
+                    }
+                }
+            }
+        }
 
         // ViewHolder for section headers
         class SectionHeaderViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {

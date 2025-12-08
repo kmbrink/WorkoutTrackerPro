@@ -195,62 +195,38 @@ class WorkoutDetailActivity : AppCompatActivity() {
     }
 
     private fun showAddExerciseDialog() {
-        lifecycleScope.launch {
-            // Get exercises already in this workout
-            val exercisesInWorkout = withContext(Dispatchers.IO) {
-                db.workoutDao().getExercisesForWorkout(workoutId).map { it.exerciseName }
-            }
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Get all exercises and current workout exercises
+            val allExercises = db.workoutDao().getAllExerciseNamesSync()
+            val currentExercises = db.workoutDao().getExercisesForWorkout(workoutId)
+            val currentExerciseNames = currentExercises.map { it.exerciseName }.toSet()
 
-            // Get all available exercises
-            val exercisesWithCategories = withContext(Dispatchers.IO) {
-                db.workoutDao().getUniqueExerciseNamesWithCategories()
-            }
-
-            // Filter out exercises already in workout and sort with custom order
-            val availableExercises = exercisesWithCategories
-                .filter { !exercisesInWorkout.contains(it.fullName) }
-                .sortedWith(ExerciseSortHelper.exerciseNameCategoryComparator)
-
-            // Build list with headers
-            val displayItems = mutableListOf<String>()
-            val exerciseNames = mutableListOf<String>()  // Actual exercise names (no headers)
-
-            var lastCategory = ""
-            availableExercises.forEach { item ->
-                if (item.category != lastCategory) {
-                    // Add category header
-                    displayItems.add("--- ${item.category.uppercase()} ---")
-                    exerciseNames.add("")  // Placeholder for header (won't be clicked)
-                    lastCategory = item.category
+            // Filter out exercises already in workout
+            val availableExercises = allExercises
+                .filter { !currentExerciseNames.contains(it.fullName) }
+                .map {
+                    WorkoutExerciseSelectionDialog.ExerciseInfo(
+                        name = it.fullName,
+                        category = it.category
+                    )
                 }
-                displayItems.add("  ${item.fullName}")
-                exerciseNames.add(item.fullName)
-            }
 
-            displayItems.add("+ Add New Exercise")
-            exerciseNames.add("+ Add New Exercise")
-
-            displayItems.add("✏️ Manage Exercises")
-            exerciseNames.add("✏️ Manage Exercises")
-
-            AlertDialog.Builder(this@WorkoutDetailActivity)
-                .setTitle("Select Exercise")
-                .setItems(displayItems.toTypedArray()) { _, which ->
-                    val selectedName = exerciseNames[which]
-                    if (selectedName.isEmpty()) {
-                        // Clicked on a header, do nothing
-                        return@setItems
-                    } else if (selectedName == "+ Add New Exercise") {
-                        showAddNewExerciseDialog()
-                    } else if (selectedName == "✏️ Manage Exercises") {
-                        val intent = Intent(this@WorkoutDetailActivity, ManageExercisesActivity::class.java)
-                        startActivity(intent)
-                    } else {
-                        addExerciseToWorkout(selectedName)
+            withContext(Dispatchers.Main) {
+                val dialog = WorkoutExerciseSelectionDialog(
+                    this@WorkoutDetailActivity,
+                    availableExercises
+                ) { selectedName ->
+                    when (selectedName) {
+                        "+ Add New Exercise" -> showAddNewExerciseDialog()
+                        "✏️ Manage Exercises" -> {
+                            val intent = Intent(this@WorkoutDetailActivity, ManageExercisesActivity::class.java)
+                            startActivity(intent)
+                        }
+                        else -> addExerciseToWorkout(selectedName)
                     }
                 }
-                .setNegativeButton("Cancel", null)
-                .show()
+                dialog.show()
+            }
         }
     }
 
@@ -708,6 +684,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     inputType = android.text.InputType.TYPE_CLASS_NUMBER
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     if (lastSet != null) setText(lastSet.reps.toString()) else setText("0")
+                    setSelectAllOnFocus(true)  // Select all text when focused
                 }
 
                 repsContainer.addView(repsLabel)
@@ -728,6 +705,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     if (lastSet != null) setText(formatWeight(lastSet.weight)) else setText("0")
+                    setSelectAllOnFocus(true)  // Select all text when focused
                 }
 
                 weightContainer.addView(weightLabel)
