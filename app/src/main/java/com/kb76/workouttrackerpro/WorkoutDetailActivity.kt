@@ -1231,7 +1231,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     .setNegativeButton("Cancel", null)
                     .setNeutralButton("Delete") { _, _ ->
                         lifecycleScope.launch(Dispatchers.IO) {
-                            db.workoutDao().deleteSet(set)
+                            db.workoutDao().deleteSetAndReorder(set.id, set.exerciseId)
                             withContext(Dispatchers.Main) {
                                 loadExercises()
                             }

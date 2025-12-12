@@ -2,8 +2,10 @@ package com.kb76.workouttrackerpro
 
 import android.graphics.Color
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -13,6 +15,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.github.mikephil.charting.charts.LineChart
 import com.github.mikephil.charting.components.XAxis
 import com.github.mikephil.charting.data.Entry
@@ -31,7 +35,7 @@ import android.content.Intent
 class ExerciseProgressActivity : AppCompatActivity() {
 
     private lateinit var chart: LineChart
-    private lateinit var exerciseSpinner: Spinner
+    private lateinit var exerciseSelectButton: Button
     private lateinit var repFilterSpinner: Spinner
     private lateinit var timePeriodSpinner: Spinner
     private lateinit var viewWeightButton: TextView
@@ -47,7 +51,8 @@ class ExerciseProgressActivity : AppCompatActivity() {
     private lateinit var frequencyValueText: TextView
 
     private lateinit var db: WorkoutDatabase
-    private var allExercises = listOf<String>()
+    private var allExercises = listOf<ExerciseName>()
+    private val expandedCategories = mutableSetOf<String>()
     private var currentExercise: String = ""
     private var currentExerciseName: ExerciseName? = null
     private var currentRepFilterMin: Int = 1
@@ -68,7 +73,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
         // Initialize views
         chart = findViewById(R.id.progressChart)
-        exerciseSpinner = findViewById(R.id.exerciseSpinner)
+        exerciseSelectButton = findViewById(R.id.exerciseSelectButton)
         repFilterSpinner = findViewById(R.id.repFilterSpinner)
         timePeriodSpinner = findViewById(R.id.timePeriodSpinner)
         viewWeightButton = findViewById(R.id.viewWeightButton)
@@ -125,15 +130,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
         setupChart()
 
         // Load exercises and setup spinners
-        loadExercises()
         setupSpinners()
-
-        // Get exercise from intent if provided
-        val exerciseName = intent.getStringExtra("EXERCISE_NAME")
-        if (exerciseName != null && allExercises.contains(exerciseName)) {
-            val position = allExercises.indexOf(exerciseName)
-            exerciseSpinner.setSelection(position)
-        }
 
         updateToggleButtonStyles()
     }
@@ -209,64 +206,31 @@ class ExerciseProgressActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadExercises() {
-        lifecycleScope.launch {
-            allExercises = withContext(Dispatchers.IO) {
-                db.workoutDao().getUniqueExerciseNames()
-            }
-        }
-    }
-
     private fun setupSpinners() {
-        // Exercise spinner
+        // Set initial button text
+        exerciseSelectButton.text = "Loading..."
+
+        // Load exercises and setup button
         lifecycleScope.launch {
-            val exercises = withContext(Dispatchers.IO) {
-                db.workoutDao().getUniqueExerciseNames()
+            val exerciseNames = withContext(Dispatchers.IO) {
+                db.workoutDao().getAllExerciseNamesSync()
             }
-            allExercises = exercises
+            allExercises = exerciseNames.sortedWith(ExerciseSortHelper.exerciseComparator)
 
-            val exerciseAdapter = ArrayAdapter(
-                this@ExerciseProgressActivity,
-                android.R.layout.simple_spinner_item,
-                exercises
-            )
-            exerciseAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            exerciseSpinner.adapter = exerciseAdapter
-
-            exerciseSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    currentExercise = allExercises[position]
-
-                    // Load saved BW lift checkbox state for this exercise
-                    val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
-                    val savedCheckboxState = prefs.getBoolean("bw_lift_$currentExercise", false)
-
-                    // Temporarily remove listener to prevent double updateChart call
-                    bwLiftCheckbox.setOnCheckedChangeListener(null)
-                    bwLiftCheckbox.isChecked = savedCheckboxState
-                    // Re-attach listener
-                    bwLiftCheckbox.setOnCheckedChangeListener { _, isChecked ->
-                        val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
-                        prefs.edit().putBoolean("bw_lift_$currentExercise", isChecked).apply()
-                        updateChart()
-                    }
-
-                    // Load exercise name info
-                    lifecycleScope.launch {
-                        currentExerciseName = withContext(Dispatchers.IO) {
-                            db.workoutDao().getExerciseNameByName(currentExercise)
-                        }
-                        updateChart()
-                    }
-                }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
-            }
-
-            // Set initial selection from intent
+            // Set initial exercise from intent or default to first
             val exerciseName = intent.getStringExtra("EXERCISE_NAME")
-            if (exerciseName != null && exercises.contains(exerciseName)) {
-                val position = exercises.indexOf(exerciseName)
-                exerciseSpinner.setSelection(position)
+            if (exerciseName != null && allExercises.any { it.fullName == exerciseName }) {
+                selectExercise(exerciseName)
+            } else if (allExercises.isNotEmpty()) {
+                selectExercise(allExercises.first().fullName)
+            } else {
+                // No exercises found
+                exerciseSelectButton.text = "No exercises found"
+            }
+
+            // Setup button click listener
+            exerciseSelectButton.setOnClickListener {
+                showExerciseSelectionDialog()
             }
         }
 
@@ -714,7 +678,7 @@ class ExerciseProgressActivity : AppCompatActivity() {
             prValueText.text = "-"
         }
 
-        // Trend - split data and compare averages (more robust to outliers)
+        // Trend - split data and compare max e1RM from each half
         val trend = if (dataPoints.size >= 4) {
             val dateRangeDays = (dataPoints.last().date - dataPoints.first().date) / (1000 * 60 * 60 * 24)
 
@@ -734,27 +698,27 @@ class ExerciseProgressActivity : AppCompatActivity() {
                 )
             }
 
-            // Calculate averages if both halves have data
+            // Calculate max e1RM from each half
             if (olderPoints.isNotEmpty() && recentPoints.isNotEmpty()) {
-                val recentAvg = recentPoints.map { point ->
+                val recentMax = recentPoints.maxOf { point ->
                     val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
                         point.bodyweight + point.displayWeight
                     } else {
                         point.displayWeight
                     }
                     calculate1RM(totalWeight, point.reps)
-                }.average()
+                }
 
-                val olderAvg = olderPoints.map { point ->
+                val olderMax = olderPoints.maxOf { point ->
                     val totalWeight = if (isBodyweightExercise && point.bodyweight != null) {
                         point.bodyweight + point.displayWeight
                     } else {
                         point.displayWeight
                     }
                     calculate1RM(totalWeight, point.reps)
-                }.average()
+                }
 
-                val percentChange = ((recentAvg - olderAvg) / olderAvg * 100)
+                val percentChange = ((recentMax - olderMax) / olderMax * 100)
                 if (percentChange > 0) {
                     trendValueText.setTextColor(Color.parseColor("#4CAF50"))
                     "↑ %.1f%%".format(percentChange)
@@ -795,8 +759,8 @@ class ExerciseProgressActivity : AppCompatActivity() {
     private fun showTrendExplanation() {
         AlertDialog.Builder(this)
             .setTitle("How Trend is Calculated")
-            .setMessage("Compares average 1RM from the first half of your workouts to the second half.\n\n" +
-                    "Shows if you're progressing (↑ green) or regressing (↓ red) over the selected time period.")
+            .setMessage("Compares max 1RM from the first half of your workouts to the second half.\n\n" +
+                    "Shows if your peak performance is improving (↑ green) or declining (↓ red) over the selected time period.")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
     }
@@ -809,6 +773,188 @@ class ExerciseProgressActivity : AppCompatActivity() {
                     "Toggle between '1RM View' (absolute pounds) and 'BW% View' (as percentage of bodyweight).")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }
             .show()
+    }
+
+    private fun selectExercise(exerciseName: String) {
+        currentExercise = exerciseName
+
+        // Ensure button text is set on main thread
+        runOnUiThread {
+            exerciseSelectButton.text = exerciseName
+        }
+
+        // Load saved BW lift checkbox state for this exercise
+        val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
+        val savedCheckboxState = prefs.getBoolean("bw_lift_$currentExercise", false)
+
+        // Temporarily remove listener to prevent double updateChart call
+        bwLiftCheckbox.setOnCheckedChangeListener(null)
+        bwLiftCheckbox.isChecked = savedCheckboxState
+        // Re-attach listener
+        bwLiftCheckbox.setOnCheckedChangeListener { _, isChecked ->
+            val prefs = getSharedPreferences("ExerciseProgressPrefs", MODE_PRIVATE)
+            prefs.edit().putBoolean("bw_lift_$currentExercise", isChecked).apply()
+            updateChart()
+        }
+
+        // Load exercise name info
+        lifecycleScope.launch {
+            currentExerciseName = withContext(Dispatchers.IO) {
+                db.workoutDao().getExerciseNameByName(currentExercise)
+            }
+            updateChart()
+        }
+    }
+
+    private fun showExerciseSelectionDialog() {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_exercise_selection, null)
+        val recyclerView = dialogView.findViewById<RecyclerView>(R.id.exercisesRecyclerView)
+        val cancelButton = dialogView.findViewById<TextView>(R.id.btnCancel)
+        recyclerView.layoutManager = LinearLayoutManager(this)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+
+        cancelButton.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        val displayItems = buildDisplayItems()
+        val adapter = ExerciseSelectorAdapter(
+            items = displayItems,
+            onCategoryClick = { category ->
+                if (expandedCategories.contains(category)) {
+                    expandedCategories.remove(category)
+                } else {
+                    expandedCategories.add(category)
+                }
+                val updatedItems = buildDisplayItems()
+                (recyclerView.adapter as? ExerciseSelectorAdapter)?.updateItems(updatedItems)
+            },
+            onExerciseClick = { exercise ->
+                selectExercise(exercise.fullName)
+                dialog.dismiss()
+            }
+        )
+        recyclerView.adapter = adapter
+        dialog.show()
+    }
+
+    private fun buildDisplayItems(): List<DisplayItem> {
+        val items = mutableListOf<DisplayItem>()
+
+        // Group exercises by category and sort by custom order
+        val exercisesByCategory = allExercises
+            .groupBy { it.category }
+            .toSortedMap(CategoryOrderHelper.categoryComparator)
+
+        exercisesByCategory.forEach { (category, exercises) ->
+            items.add(DisplayItem.Category(
+                name = category,
+                isExpanded = expandedCategories.contains(category)
+            ))
+
+            if (expandedCategories.contains(category)) {
+                exercises.forEach { exercise ->
+                    items.add(DisplayItem.Exercise(exercise = exercise))
+                }
+            }
+        }
+
+        return items
+    }
+
+    sealed class DisplayItem {
+        data class Category(
+            val name: String,
+            val isExpanded: Boolean
+        ) : DisplayItem()
+
+        data class Exercise(
+            val exercise: ExerciseName
+        ) : DisplayItem()
+    }
+
+    class ExerciseSelectorAdapter(
+        private var items: List<DisplayItem>,
+        private val onCategoryClick: (String) -> Unit,
+        private val onExerciseClick: (ExerciseName) -> Unit
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+        companion object {
+            private const val TYPE_CATEGORY = 0
+            private const val TYPE_EXERCISE = 1
+        }
+
+        fun updateItems(newItems: List<DisplayItem>) {
+            items = newItems
+            notifyDataSetChanged()
+        }
+
+        override fun getItemViewType(position: Int): Int {
+            return when (items[position]) {
+                is DisplayItem.Category -> TYPE_CATEGORY
+                is DisplayItem.Exercise -> TYPE_EXERCISE
+            }
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            return when (viewType) {
+                TYPE_CATEGORY -> {
+                    val view = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_lift_category, parent, false)
+                    CategoryViewHolder(view)
+                }
+                else -> {
+                    val view = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_exercise, parent, false)
+                    ExerciseViewHolder(view)
+                }
+            }
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val item = items[position]) {
+                is DisplayItem.Category -> {
+                    (holder as CategoryViewHolder).bind(item, onCategoryClick)
+                }
+                is DisplayItem.Exercise -> {
+                    (holder as ExerciseViewHolder).bind(item.exercise, onExerciseClick)
+                }
+            }
+        }
+
+        override fun getItemCount() = items.size
+
+        class CategoryViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            private val categoryName: TextView = view.findViewById(R.id.categoryName)
+            private val expandIcon: TextView = view.findViewById(R.id.expandIcon)
+
+            fun bind(category: DisplayItem.Category, onClick: (String) -> Unit) {
+                categoryName.text = category.name
+                expandIcon.text = if (category.isExpanded) "▾" else "▸"
+
+                itemView.setOnClickListener {
+                    onClick(category.name)
+                }
+            }
+        }
+
+        class ExerciseViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            private val exerciseName: TextView = view.findViewById(R.id.exerciseName)
+            private val exerciseBodyParts: TextView = view.findViewById(R.id.exerciseBodyParts)
+
+            fun bind(exercise: ExerciseName, onClick: (ExerciseName) -> Unit) {
+                exerciseName.text = exercise.fullName
+                // Hide body parts in this selector - just show exercise name
+                exerciseBodyParts.visibility = View.GONE
+
+                itemView.setOnClickListener {
+                    onClick(exercise)
+                }
+            }
+        }
     }
 
     data class DataPoint(

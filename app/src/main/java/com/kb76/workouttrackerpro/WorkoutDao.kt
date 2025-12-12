@@ -69,6 +69,21 @@ interface WorkoutDao {
     @Delete
     suspend fun deleteSet(set: ExerciseSet)
 
+    @Transaction
+    suspend fun deleteSetAndReorder(setId: Long, exerciseId: Long) {
+        // Delete the set by ID
+        deleteSetById(setId)
+
+        // Renumber remaining sets
+        val remainingSets = getSetsForExercise(exerciseId)
+        remainingSets.forEachIndexed { index, set ->
+            updateSet(set.copy(setNumber = index + 1))
+        }
+    }
+
+    @Query("DELETE FROM exercise_sets WHERE id = :setId")
+    suspend fun deleteSetById(setId: Long)
+
     @Query("DELETE FROM exercises WHERE id = :exerciseId")
     suspend fun deleteExercise(exerciseId: Long)
 
