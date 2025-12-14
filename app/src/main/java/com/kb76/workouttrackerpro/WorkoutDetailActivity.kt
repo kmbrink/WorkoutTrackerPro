@@ -925,12 +925,13 @@ class WorkoutDetailActivity : AppCompatActivity() {
 
                 dialog.show()
 
-                // Auto-focus on reps input
+                // Auto-focus on reps input and show keyboard
                 repsInput.requestFocus()
-                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                repsInput.selectAll()  // Select all text so user can just type
                 repsInput.postDelayed({
-                    imm.showSoftInput(repsInput, InputMethodManager.SHOW_IMPLICIT)
-                }, 100)
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.showSoftInput(repsInput, InputMethodManager.SHOW_FORCED)
+                }, 200)
             }
         }
     }
@@ -1231,7 +1232,7 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     .setNegativeButton("Cancel", null)
                     .setNeutralButton("Delete") { _, _ ->
                         lifecycleScope.launch(Dispatchers.IO) {
-                            db.workoutDao().deleteSetAndReorder(set.id, set.exerciseId)
+                            db.workoutDao().deleteSet(set)
                             withContext(Dispatchers.Main) {
                                 loadExercises()
                             }
@@ -1440,8 +1441,8 @@ class WorkoutDetailActivity : AppCompatActivity() {
                     }
                 }
                 .setNeutralButton("📊 View Progress") { _, _ ->
-                    // Open analytics with this exercise pre-selected
-                    val intent = Intent(this@WorkoutDetailActivity, AnalyticsActivity::class.java)
+                    // Open exercise progress chart directly
+                    val intent = Intent(this@WorkoutDetailActivity, ExerciseProgressActivity::class.java)
                     intent.putExtra("EXERCISE_NAME", exerciseName)
                     startActivity(intent)
                 }

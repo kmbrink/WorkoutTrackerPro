@@ -723,7 +723,7 @@ class AnalyticsActivity : AppCompatActivity() {
                         }
 
                         // Use split-max method for trend (shows peak performance improvement)
-                        val (olderMax1RM, recentMax1RM, percentChange) = if (exerciseWorkouts.size >= 4) {
+                        val trendCalc = if (exerciseWorkouts.size >= 4) {
                             val dateRangeDays = (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
 
                             val (olderWorkouts, recentWorkouts) = if (dateRangeDays <= 10) {
@@ -744,24 +744,64 @@ class AnalyticsActivity : AppCompatActivity() {
 
                             // Calculate max e1RM from each half
                             if (olderWorkouts.isNotEmpty() && recentWorkouts.isNotEmpty()) {
-                                val recentMax = recentWorkouts.maxOf { workout ->
+                                // Find the workout with max e1RM in each half
+                                val recentBest = recentWorkouts.maxByOrNull { workout ->
                                     val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
                                         workout.bodyweight + workout.weight
                                     } else {
                                         workout.weight
                                     }
                                     calculate1RM(totalWeight, workout.reps)
-                                }
-                                val olderMax = olderWorkouts.maxOf { workout ->
+                                }!!
+
+                                val olderBest = olderWorkouts.maxByOrNull { workout ->
                                     val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
                                         workout.bodyweight + workout.weight
                                     } else {
                                         workout.weight
                                     }
                                     calculate1RM(totalWeight, workout.reps)
+                                }!!
+
+                                // Calculate e1RMs
+                                val recentTotalWeight = if (isBodyweightExercise && recentBest.bodyweight != null) {
+                                    recentBest.bodyweight + recentBest.weight
+                                } else {
+                                    recentBest.weight
                                 }
+                                val olderTotalWeight = if (isBodyweightExercise && olderBest.bodyweight != null) {
+                                    olderBest.bodyweight + olderBest.weight
+                                } else {
+                                    olderBest.weight
+                                }
+
+                                val recentMax = calculate1RM(recentTotalWeight, recentBest.reps)
+                                val olderMax = calculate1RM(olderTotalWeight, olderBest.reps)
+
+                                // Calculate percentage based on e1RM change for all exercises
                                 val pctChange = if (olderMax > 0) ((recentMax - olderMax) / olderMax * 100) else 0f
-                                Triple(olderMax, recentMax, pctChange)
+
+                                // For bodyweight exercises, store the e1RM equivalent as "added" weight
+                                // (e1RM - bodyweight) to display as "BW+X"
+                                val olderDisplayWeight = if (isBodyweightExercise && olderBest.bodyweight != null) {
+                                    olderMax - olderBest.bodyweight
+                                } else {
+                                    olderBest.weight
+                                }
+
+                                val recentDisplayWeight = if (isBodyweightExercise && recentBest.bodyweight != null) {
+                                    recentMax - recentBest.bodyweight
+                                } else {
+                                    recentBest.weight
+                                }
+
+                                TrendCalculation(
+                                    olderMax1RM = olderMax,
+                                    recentMax1RM = recentMax,
+                                    percentChange = pctChange,
+                                    olderAddedWeight = olderDisplayWeight,
+                                    recentAddedWeight = recentDisplayWeight
+                                )
                             } else {
                                 // Fallback if split resulted in empty half
                                 val first = exerciseWorkouts.first()
@@ -771,7 +811,19 @@ class AnalyticsActivity : AppCompatActivity() {
                                 val first1RM = calculate1RM(firstTotalWeight, first.reps)
                                 val last1RM = calculate1RM(lastTotalWeight, last.reps)
                                 val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
-                                Triple(first1RM, last1RM, pctChange)
+
+                                val firstDisplayWeight = if (isBodyweightExercise && first.bodyweight != null) {
+                                    first1RM - first.bodyweight
+                                } else {
+                                    first.weight
+                                }
+                                val lastDisplayWeight = if (isBodyweightExercise && last.bodyweight != null) {
+                                    last1RM - last.bodyweight
+                                } else {
+                                    last.weight
+                                }
+
+                                TrendCalculation(first1RM, last1RM, pctChange, firstDisplayWeight, lastDisplayWeight)
                             }
                         } else {
                             // Fallback to first-to-last for small datasets (< 4 workouts)
@@ -782,10 +834,22 @@ class AnalyticsActivity : AppCompatActivity() {
                             val first1RM = calculate1RM(firstTotalWeight, first.reps)
                             val last1RM = calculate1RM(lastTotalWeight, last.reps)
                             val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
-                            Triple(first1RM, last1RM, pctChange)
+
+                            val firstDisplayWeight = if (isBodyweightExercise && first.bodyweight != null) {
+                                first1RM - first.bodyweight
+                            } else {
+                                first.weight
+                            }
+                            val lastDisplayWeight = if (isBodyweightExercise && last.bodyweight != null) {
+                                last1RM - last.bodyweight
+                            } else {
+                                last.weight
+                            }
+
+                            TrendCalculation(first1RM, last1RM, pctChange, firstDisplayWeight, lastDisplayWeight)
                         }
 
-                        val e1RMChange = recentMax1RM - olderMax1RM
+                        val e1RMChange = trendCalc.recentMax1RM - trendCalc.olderMax1RM
 
                         // Check for raw weight PR
                         val allTimeBestWeight = db.workoutDao().getMaxWeightInRange(
@@ -835,14 +899,17 @@ class AnalyticsActivity : AppCompatActivity() {
                             exerciseName = exercise.exerciseName,
                             bodyParts = exerciseWorkouts.first().bodyParts,
                             setCount = exercise.setCount,
-                            firstWeight = olderMax1RM,
-                            lastWeight = recentMax1RM,
+                            firstWeight = trendCalc.olderMax1RM,
+                            lastWeight = trendCalc.recentMax1RM,
                             weightChange = e1RMChange,
-                            percentChange = percentChange,
+                            percentChange = trendCalc.percentChange,
                             isRawWeightPR = isRawWeightPR,
                             isE1RMPR = isE1RMPR,
                             lastWorkoutDate = exerciseWorkouts.last().date,
-                            avgFrequency = avgFrequency
+                            avgFrequency = avgFrequency,
+                            isBodyweightExercise = isBodyweightExercise,
+                            firstAddedWeight = trendCalc.olderAddedWeight,
+                            lastAddedWeight = trendCalc.recentAddedWeight
                         ))
                     }
                 } catch (e: Exception) {
@@ -962,15 +1029,31 @@ class AnalyticsActivity : AppCompatActivity() {
             }
         }
 
-        val progressionText = if (trend.weightChange != 0f) {
-            "${trend.setCount} sets · %.0f → %.0f lbs (%+.0f lbs, %+.1f%%)".format(
-                trend.firstWeight,
-                trend.lastWeight,
-                trend.weightChange,
-                trend.percentChange
-            )
+        val progressionText = if (trend.isBodyweightExercise) {
+            // For bodyweight exercises, show "BW+X → BW+Y" where X and Y are e1RM - bodyweight
+            if (trend.weightChange != 0f) {
+                val e1rmChange = trend.lastAddedWeight - trend.firstAddedWeight
+                "${trend.setCount} sets · BW+%.0f → BW+%.0f (%+.0f lbs, %+.1f%%)".format(
+                    trend.firstAddedWeight,
+                    trend.lastAddedWeight,
+                    e1rmChange,
+                    trend.percentChange
+                )
+            } else {
+                "${trend.setCount} sets · BW+%.0f (no change)".format(trend.lastAddedWeight)
+            }
         } else {
-            "${trend.setCount} sets · %.0f lbs (no change)".format(trend.lastWeight)
+            // For regular exercises, show total weight
+            if (trend.weightChange != 0f) {
+                "${trend.setCount} sets · %.0f → %.0f lbs (%+.0f lbs, %+.1f%%)".format(
+                    trend.firstWeight,
+                    trend.lastWeight,
+                    trend.weightChange,
+                    trend.percentChange
+                )
+            } else {
+                "${trend.setCount} sets · %.0f lbs (no change)".format(trend.lastWeight)
+            }
         }
         volumeProgressionText.text = progressionText
 
@@ -1024,14 +1107,17 @@ class AnalyticsActivity : AppCompatActivity() {
         val exerciseName: String,
         val bodyParts: String,
         val setCount: Int,
-        val firstWeight: Float,
-        val lastWeight: Float,
+        val firstWeight: Float,  // e1RM for first half
+        val lastWeight: Float,   // e1RM for second half
         val weightChange: Float,
         val percentChange: Float,
         val isRawWeightPR: Boolean,
         val isE1RMPR: Boolean,
         val lastWorkoutDate: Long,
-        val avgFrequency: Float
+        val avgFrequency: Float,
+        val isBodyweightExercise: Boolean = false,
+        val firstAddedWeight: Float = 0f,  // Added weight only (for BW exercises)
+        val lastAddedWeight: Float = 0f    // Added weight only (for BW exercises)
     )
 
     data class ExerciseWorkoutData(
@@ -1040,6 +1126,14 @@ class AnalyticsActivity : AppCompatActivity() {
         val reps: Int,
         val bodyParts: String,
         val bodyweight: Float?
+    )
+
+    data class TrendCalculation(
+        val olderMax1RM: Float,
+        val recentMax1RM: Float,
+        val percentChange: Float,
+        val olderAddedWeight: Float,
+        val recentAddedWeight: Float
     )
 
     // Calculate estimated 1RM using Epley formula
