@@ -190,7 +190,9 @@ abstract class WorkoutDatabase : RoomDatabase() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
                 INSTANCE?.let { database ->
-                    scope.launch { populateDatabase(database.workoutDao()) }
+                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        populateDatabase(database.workoutDao())
+                    }
                 }
             }
 

@@ -637,30 +637,57 @@ class ExerciseProgressActivity : AppCompatActivity() {
             calculate1RM(totalWeight, point.reps)
         }
 
-        // Max 1RM
+        // Max 1RM - find highest 1RM, use LATEST occurrence if tied
         val max1RM = oneRMs.maxOrNull() ?: 0f
+        val maxIndex = oneRMs.indexOfLast { it == max1RM }  // indexOfLast gives most recent
+
+        // Get the set that achieved this max 1RM
+        val max1RMPoint = if (maxIndex >= 0) dataPoints[maxIndex] else null
+
         maxOneRmValueText.text = when {
             isBWLiftMode && isBodyweightPercentView && dataPoints.firstOrNull()?.bodyweight != null -> {
                 val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
                 val added1RM = max1RM - avgBW
-                "%.1f%% BW".format((added1RM / avgBW) * 100)
+                val setInfo = if (max1RMPoint != null) " (${max1RMPoint.reps}@%.1f)".format(max1RMPoint.displayWeight) else ""
+                "%.1f%% BW".format((added1RM / avgBW) * 100) + setInfo
             }
             isBWLiftMode && dataPoints.firstOrNull()?.bodyweight != null -> {
                 val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
                 val added1RM = max1RM - avgBW
-                "%.1f lbs".format(added1RM)
+                val setInfo = if (max1RMPoint != null) " (${max1RMPoint.reps}@%.1f)".format(max1RMPoint.displayWeight) else ""
+                "%.1f lbs".format(added1RM) + setInfo
             }
             isBodyweightPercentView && dataPoints.firstOrNull()?.bodyweight != null -> {
                 val avgBW = dataPoints.mapNotNull { it.bodyweight }.average().toFloat()
-                "%.1f%% BW".format((max1RM / avgBW) * 100)
+                val totalWeight = if (max1RMPoint != null && isBodyweightExercise && max1RMPoint.bodyweight != null) {
+                    max1RMPoint.bodyweight + max1RMPoint.displayWeight
+                } else {
+                    max1RMPoint?.displayWeight ?: 0f
+                }
+                val setInfo = if (max1RMPoint != null) " (${max1RMPoint.reps}@%.1f)".format(totalWeight) else ""
+                "%.1f%% BW".format((max1RM / avgBW) * 100) + setInfo
             }
-            else -> "%.1f lbs".format(max1RM)
+            else -> {
+                val totalWeight = if (max1RMPoint != null && isBodyweightExercise && max1RMPoint.bodyweight != null) {
+                    max1RMPoint.bodyweight + max1RMPoint.displayWeight
+                } else {
+                    max1RMPoint?.displayWeight ?: 0f
+                }
+                val setInfo = if (max1RMPoint != null) " (${max1RMPoint.reps}@%.1f)".format(totalWeight) else ""
+                "%.1f lbs".format(max1RM) + setInfo
+            }
         }
 
-        // PR - find the point with highest 1RM
-        val prIndex = oneRMs.indexOf(oneRMs.maxOrNull())
-        if (prIndex >= 0) {
-            val prPoint = dataPoints[prIndex]
+        // PR (Max Actual Weight) - highest weight, then most reps if tied
+        val prPoint = dataPoints.maxWithOrNull(compareBy<DataPoint> { point ->
+            if (isBodyweightExercise && point.bodyweight != null) {
+                point.bodyweight + point.displayWeight
+            } else {
+                point.displayWeight
+            }
+        }.thenBy { it.reps })
+
+        if (prPoint != null) {
             val totalWeight = if (isBodyweightExercise && prPoint.bodyweight != null) {
                 prPoint.bodyweight + prPoint.displayWeight
             } else {
@@ -747,9 +774,12 @@ class ExerciseProgressActivity : AppCompatActivity() {
 
     private fun show1RMExplanation() {
         AlertDialog.Builder(this)
-            .setTitle("About 1RM Projection")
-            .setMessage("Estimated using the Epley formula: 1RM = weight × (1 + reps ÷ 30)\n\n" +
-                    "⚠️ This is just an estimate and can vary significantly based on rep count.\n\n" +
+            .setTitle("About Your Stats")
+            .setMessage("📊 Max 1RM Projection: Estimated using the Epley formula: 1RM = weight × (1 + reps ÷ 30)\n" +
+                    "Shows your highest estimated 1RM and the most recent set that achieved it.\n\n" +
+                    "💪 Max Actual Weight: Your heaviest weight lifted (prioritizes weight over reps).\n" +
+                    "If tied on weight, shows the set with more reps.\n\n" +
+                    "⚠️ The 1RM estimate can vary significantly based on rep count.\n\n" +
                     "💡 Tip: Pick a consistent rep range (like 3-5 or 8-10 reps) and track progress within that range for more meaningful comparisons.\n\n" +
                     "For bodyweight exercises: Total weight = Your bodyweight + added weight (plates, vest, etc.)")
             .setPositiveButton("Got it") { dialog, _ -> dialog.dismiss() }

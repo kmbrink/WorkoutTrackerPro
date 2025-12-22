@@ -9,12 +9,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -36,9 +32,9 @@ class SettingsActivity : AppCompatActivity() {
 
             // PLACEHOLDER FEATURES - Coming Soon
             SettingsSection("Data"),
-            SettingsItem("📤 Export Data", "Backup your workouts", true, null),
-            SettingsItem("📥 Import Data", "Restore from backup", true, null),
-            SettingsItem("🗑️ Clear All Data", "Reset the app", true, null),
+            SettingsItem("📤 Export Data", "Backup your workouts", false, null),
+            SettingsItem("📥 Import Data", "Restore from backup", false, null),
+            SettingsItem("🗑️ Clear All Data", "Reset the app", false, null),
 
             SettingsSection("About"),
             SettingsItem("ℹ️ About This App", "Learn about LiftLogger", true, null),
@@ -47,9 +43,7 @@ class SettingsActivity : AppCompatActivity() {
 
         recyclerView.adapter = SettingsAdapter(settings) { item ->
             when {
-                item.title == "📤 Export Data" -> launchExport()
-                item.title == "📥 Import Data" -> launchImport()
-                item.title == "🗑️ Clear All Data" -> confirmClearAllData()
+                item.title == "ℹ️ About This App" -> showAboutDialog()
                 item.title == "📧 Contact" -> openEmailApp()
                 item.isEnabled && item.targetActivity != null -> startActivity(Intent(this, item.targetActivity))
                 !item.isEnabled -> Toast.makeText(this, "Coming Soon! 🔜", Toast.LENGTH_SHORT).show()
@@ -199,73 +193,4 @@ Open to feedback and suggestions for improvements if I make an updated version.
             }
         }
     }
-
-    /**
-     * Confirm before clearing all data
-     */
-    private fun confirmClearAllData() {
-        AlertDialog.Builder(this)
-            .setTitle("⚠️ Clear All Data")
-            .setMessage("This will permanently delete ALL your workouts, exercises, and settings.\n\nThis CANNOT be undone!\n\nMake sure you've exported your data first if you want to keep it.")
-            .setPositiveButton("Delete Everything") { _, _ ->
-                clearAllData()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    /**
-     * Clear all data from the database
-     */
-    private fun clearAllData() {
-        val db = WorkoutDatabase.getDatabase(this, lifecycleScope)
-        lifecycleScope.launch {
-            // Run on IO dispatcher
-            withContext(Dispatchers.IO) {
-                db.clearAllTables()
-            }
-
-            // Show toast on main thread
-            Toast.makeText(this@SettingsActivity, "All data cleared. Restarting app...", Toast.LENGTH_SHORT).show()
-
-            // Restart the app
-            val intent = packageManager.getLaunchIntentForPackage(packageName)
-            intent?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(intent)
-            finishAffinity()
-        }
-    }
-
-    /**
-     * Launch export/import activity for data export
-     */
-    private fun launchExport() {
-        val intent = Intent(this, ExportImportActivity::class.java)
-        intent.putExtra("action", ExportImportActivity.ACTION_EXPORT)
-        startActivity(intent)
-    }
-
-    /**
-     * Launch export/import activity for data import
-     */
-    private fun launchImport() {
-        val intent = Intent(this, ExportImportActivity::class.java)
-        intent.putExtra("action", ExportImportActivity.ACTION_IMPORT)
-        startActivity(intent)
-    }
-
-    /**
-     * Or launch the activity without a specific action (shows both buttons)
-     */
-    private fun launchBackupRestore() {
-        val intent = Intent(this, ExportImportActivity::class.java)
-        startActivity(intent)
-    }
-
-// Example button click handlers:
-// exportButton.setOnClickListener { launchExport() }
-// importButton.setOnClickListener { launchImport() }
-// backupButton.setOnClickListener { launchBackupRestore() }
-
 }

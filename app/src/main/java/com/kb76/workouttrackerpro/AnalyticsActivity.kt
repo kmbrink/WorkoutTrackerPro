@@ -174,18 +174,22 @@ class AnalyticsActivity : AppCompatActivity() {
 
             // STEP 1: Populate missing exercise_names from workout history
             if (!hasPopulatedExercises) {
-                populateExerciseNamesFromWorkouts()
+                withContext(Dispatchers.IO) {
+                    populateExerciseNamesFromWorkouts()
+                }
                 prefs.edit().putBoolean("exercises_populated_v1", true).apply()
                 android.util.Log.d("CategoryFix", "Populated exercise_names from workout history")
             }
 
             // STEP 2: Fix wrong category names (Biceps → Arms, etc.)
             if (!hasFixedCategories) {
-                db.workoutDao().fixArmsCategoryNames()
-                db.workoutDao().fixLegsCategoryNames()
-                db.workoutDao().fixShouldersCategoryNames()
-                db.workoutDao().fixCoreCategoryNames()
-                db.workoutDao().fixBackCategoryNames()
+                withContext(Dispatchers.IO) {
+                    db.workoutDao().fixArmsCategoryNames()
+                    db.workoutDao().fixLegsCategoryNames()
+                    db.workoutDao().fixShouldersCategoryNames()
+                    db.workoutDao().fixCoreCategoryNames()
+                    db.workoutDao().fixBackCategoryNames()
+                }
                 prefs.edit().putBoolean("categories_fixed_v1", true).apply()
                 android.util.Log.d("CategoryFix", "Fixed category names")
             }
@@ -306,8 +310,9 @@ class AnalyticsActivity : AppCompatActivity() {
                 gridStartCalendar.set(Calendar.MILLISECOND, 0)
                 val gridStartDate = gridStartCalendar.timeInMillis
 
-                val workouts = db.workoutDao().getWorkoutsInRange(startDate, endDate)
-
+                val workouts = withContext(Dispatchers.IO) {
+                    db.workoutDao().getWorkoutsInRange(startDate, endDate)
+                }
 
                 val workoutsByDate = mutableMapOf<String, MutableList<Pair<Long, String>>>()
                 workouts.forEach { workout ->
@@ -321,8 +326,9 @@ class AnalyticsActivity : AppCompatActivity() {
                         workoutCalendar.set(Calendar.MILLISECOND, 0)
                         val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(workoutCalendar.timeInMillis))
 
-                        val exercises = db.workoutDao().getExercisesForWorkout(workout.id)
-
+                        val exercises = withContext(Dispatchers.IO) {
+                            db.workoutDao().getExercisesForWorkout(workout.id)
+                        }
 
                         val workoutType = determineWorkoutType(exercises)
                         workoutsByDate.getOrPut(dateKey) { mutableListOf() }.add(Pair(workout.id, workoutType))
@@ -487,8 +493,9 @@ class AnalyticsActivity : AppCompatActivity() {
 
                 val displayStats = if (showByCategory) {
                     // Show category stats
-                    val stats = db.workoutDao().getCategoryStats(startDate, endDate)
-
+                    val stats = withContext(Dispatchers.IO) {
+                        db.workoutDao().getCategoryStats(startDate, endDate)
+                    }
 
                     // Convert to common format
                     stats.map {
@@ -496,10 +503,12 @@ class AnalyticsActivity : AppCompatActivity() {
                     }
                 } else {
                     // Show body part stats - filter to only active body parts
-                    val activeBodyParts = db.workoutDao().getActiveBodyPartNames()
-
-                    val stats = db.workoutDao().getBodyPartStats(startDate, endDate)
-
+                    val activeBodyParts = withContext(Dispatchers.IO) {
+                        db.workoutDao().getActiveBodyPartNames()
+                    }
+                    val stats = withContext(Dispatchers.IO) {
+                        db.workoutDao().getBodyPartStats(startDate, endDate)
+                    }
 
                     // Convert to common format and filter to only active body parts
                     stats
@@ -603,12 +612,15 @@ class AnalyticsActivity : AppCompatActivity() {
                 }
                 val startDate = calendar.timeInMillis
 
-                val workoutCount = db.workoutDao().getWorkoutCount(startDate, System.currentTimeMillis())
-
-                val totalSets = db.workoutDao().getTotalSets(startDate, System.currentTimeMillis())
-
-                val totalVolume = db.workoutDao().getTotalVolume(startDate, System.currentTimeMillis())
-
+                val workoutCount = withContext(Dispatchers.IO) {
+                    db.workoutDao().getWorkoutCount(startDate, System.currentTimeMillis())
+                }
+                val totalSets = withContext(Dispatchers.IO) {
+                    db.workoutDao().getTotalSets(startDate, System.currentTimeMillis())
+                }
+                val totalVolume = withContext(Dispatchers.IO) {
+                    db.workoutDao().getTotalVolume(startDate, System.currentTimeMillis())
+                }
 
 
                 // Update Quick Stats title
@@ -655,142 +667,166 @@ class AnalyticsActivity : AppCompatActivity() {
     }
 
     private suspend fun calculateTrendsAndPRs(startDate: Long, endDate: Long, minReps: Int): List<ExerciseTrend> {
-        val trends = mutableListOf<ExerciseTrend>()
+        return withContext(Dispatchers.IO) {
+            val trends = mutableListOf<ExerciseTrend>()
 
-        val topExercises = db.workoutDao().getTopExercisesBySetCount(startDate, endDate, 100)
+            val topExercises = db.workoutDao().getTopExercisesBySetCount(startDate, endDate, 100)
 
-        topExercises.forEach { exercise ->
-            try {
-                // Check if this exercise is a bodyweight exercise
-                val exerciseName = db.workoutDao().getExerciseNameByName(exercise.exerciseName)
-                val isBodyweightExercise = exerciseName?.isBodyweightExercise ?: false
+            topExercises.forEach { exercise ->
+                try {
+                    // Check if this exercise is a bodyweight exercise
+                    val exerciseName = db.workoutDao().getExerciseNameByName(exercise.exerciseName)
+                    val isBodyweightExercise = exerciseName?.isBodyweightExercise ?: false
 
-                val workouts = db.workoutDao().getWorkoutsInRange(startDate, endDate)
-                val exerciseWorkouts = mutableListOf<ExerciseWorkoutData>()
+                    val workouts = db.workoutDao().getWorkoutsInRange(startDate, endDate)
+                    val exerciseWorkouts = mutableListOf<ExerciseWorkoutData>()
 
-                for (workout in workouts) {
-                    val exercises = db.workoutDao().getExercisesForWorkout(workout.id)
-                    val matchingExercise = exercises.firstOrNull { it.exerciseName == exercise.exerciseName } ?: continue
+                    for (workout in workouts) {
+                        val exercises = db.workoutDao().getExercisesForWorkout(workout.id)
+                        val matchingExercise = exercises.firstOrNull { it.exerciseName == exercise.exerciseName } ?: continue
 
-                    val sets = db.workoutDao().getSetsForExercise(matchingExercise.id)
-                    // Use the set with the highest estimated 1RM, not just heaviest weight
-                    val bestSet = sets
-                        .filter { it.reps >= minReps }
-                        .maxByOrNull {
-                            val totalWeight = if (isBodyweightExercise && it.weight == 0f && workout.bodyweight != null) {
-                                // For bodyweight-only sets, use person's bodyweight
-                                workout.bodyweight
-                            } else if (isBodyweightExercise && workout.bodyweight != null && it.weight > 0) {
-                                // For weighted bodyweight exercises, use bodyweight + added weight
-                                workout.bodyweight + it.weight
-                            } else {
-                                // Regular weighted exercise
-                                it.weight
+                        val sets = db.workoutDao().getSetsForExercise(matchingExercise.id)
+                        // Use the set with the highest estimated 1RM, not just heaviest weight
+                        val bestSet = sets
+                            .filter { it.reps >= minReps }
+                            .maxByOrNull {
+                                val totalWeight = if (isBodyweightExercise && it.weight == 0f && workout.bodyweight != null) {
+                                    // For bodyweight-only sets, use person's bodyweight
+                                    workout.bodyweight
+                                } else if (isBodyweightExercise && workout.bodyweight != null && it.weight > 0) {
+                                    // For weighted bodyweight exercises, use bodyweight + added weight
+                                    workout.bodyweight + it.weight
+                                } else {
+                                    // Regular weighted exercise
+                                    it.weight
+                                }
+                                calculate1RM(totalWeight, it.reps)
                             }
-                            calculate1RM(totalWeight, it.reps)
+
+                        if (bestSet != null) {
+                            exerciseWorkouts.add(ExerciseWorkoutData(
+                                date = workout.date,
+                                weight = bestSet.weight,
+                                reps = bestSet.reps,
+                                bodyParts = matchingExercise.bodyParts,
+                                bodyweight = workout.bodyweight
+                            ))
                         }
-
-                    if (bestSet != null) {
-                        exerciseWorkouts.add(ExerciseWorkoutData(
-                            date = workout.date,
-                            weight = bestSet.weight,
-                            reps = bestSet.reps,
-                            bodyParts = matchingExercise.bodyParts,
-                            bodyweight = workout.bodyweight
-                        ))
-                    }
-                }
-
-                if (exerciseWorkouts.isNotEmpty()) {
-                    exerciseWorkouts.sortBy { it.date }
-
-                    // Calculate 1RM for each workout
-                    val oneRMs = exerciseWorkouts.map { workout ->
-                        calculate1RM(workout.weight, workout.reps)
                     }
 
-                    // Use split-max method for trend (shows peak performance improvement)
-                    val trendCalc = if (exerciseWorkouts.size >= 4) {
-                        val dateRangeDays = (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
+                    if (exerciseWorkouts.isNotEmpty()) {
+                        exerciseWorkouts.sortBy { it.date }
 
-                        val (olderWorkouts, recentWorkouts) = if (dateRangeDays <= 10) {
-                            // Short span (≤10 days) - use workout count split
-                            val splitPoint = exerciseWorkouts.size / 2
-                            Pair(
-                                exerciseWorkouts.take(splitPoint),
-                                exerciseWorkouts.drop(splitPoint)
-                            )
-                        } else {
-                            // Longer span (>10 days) - use time-based split to handle uneven frequency
-                            val midpointDate = exerciseWorkouts.first().date + (dateRangeDays * 1000 * 60 * 60 * 24) / 2
-                            Pair(
-                                exerciseWorkouts.filter { it.date <= midpointDate },
-                                exerciseWorkouts.filter { it.date > midpointDate }
-                            )
+                        // Calculate 1RM for each workout
+                        val oneRMs = exerciseWorkouts.map { workout ->
+                            calculate1RM(workout.weight, workout.reps)
                         }
 
-                        // Calculate max e1RM from each half
-                        if (olderWorkouts.isNotEmpty() && recentWorkouts.isNotEmpty()) {
-                            // Find the workout with max e1RM in each half
-                            val recentBest = recentWorkouts.maxByOrNull { workout ->
-                                val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
-                                    workout.bodyweight + workout.weight
+                        // Use split-max method for trend (shows peak performance improvement)
+                        val trendCalc = if (exerciseWorkouts.size >= 4) {
+                            val dateRangeDays = (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
+
+                            val (olderWorkouts, recentWorkouts) = if (dateRangeDays <= 10) {
+                                // Short span (≤10 days) - use workout count split
+                                val splitPoint = exerciseWorkouts.size / 2
+                                Pair(
+                                    exerciseWorkouts.take(splitPoint),
+                                    exerciseWorkouts.drop(splitPoint)
+                                )
+                            } else {
+                                // Longer span (>10 days) - use time-based split to handle uneven frequency
+                                val midpointDate = exerciseWorkouts.first().date + (dateRangeDays * 1000 * 60 * 60 * 24) / 2
+                                Pair(
+                                    exerciseWorkouts.filter { it.date <= midpointDate },
+                                    exerciseWorkouts.filter { it.date > midpointDate }
+                                )
+                            }
+
+                            // Calculate max e1RM from each half
+                            if (olderWorkouts.isNotEmpty() && recentWorkouts.isNotEmpty()) {
+                                // Find the workout with max e1RM in each half
+                                val recentBest = recentWorkouts.maxByOrNull { workout ->
+                                    val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
+                                        workout.bodyweight + workout.weight
+                                    } else {
+                                        workout.weight
+                                    }
+                                    calculate1RM(totalWeight, workout.reps)
+                                }!!
+
+                                val olderBest = olderWorkouts.maxByOrNull { workout ->
+                                    val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
+                                        workout.bodyweight + workout.weight
+                                    } else {
+                                        workout.weight
+                                    }
+                                    calculate1RM(totalWeight, workout.reps)
+                                }!!
+
+                                // Calculate e1RMs
+                                val recentTotalWeight = if (isBodyweightExercise && recentBest.bodyweight != null) {
+                                    recentBest.bodyweight + recentBest.weight
                                 } else {
-                                    workout.weight
+                                    recentBest.weight
                                 }
-                                calculate1RM(totalWeight, workout.reps)
-                            }!!
-
-                            val olderBest = olderWorkouts.maxByOrNull { workout ->
-                                val totalWeight = if (isBodyweightExercise && workout.bodyweight != null) {
-                                    workout.bodyweight + workout.weight
+                                val olderTotalWeight = if (isBodyweightExercise && olderBest.bodyweight != null) {
+                                    olderBest.bodyweight + olderBest.weight
                                 } else {
-                                    workout.weight
+                                    olderBest.weight
                                 }
-                                calculate1RM(totalWeight, workout.reps)
-                            }!!
 
-                            // Calculate e1RMs
-                            val recentTotalWeight = if (isBodyweightExercise && recentBest.bodyweight != null) {
-                                recentBest.bodyweight + recentBest.weight
+                                val recentMax = calculate1RM(recentTotalWeight, recentBest.reps)
+                                val olderMax = calculate1RM(olderTotalWeight, olderBest.reps)
+
+                                // Calculate percentage based on e1RM change for all exercises
+                                val pctChange = if (olderMax > 0) ((recentMax - olderMax) / olderMax * 100) else 0f
+
+                                // For bodyweight exercises, store the e1RM equivalent as "added" weight
+                                // (e1RM - bodyweight) to display as "BW+X"
+                                val olderDisplayWeight = if (isBodyweightExercise && olderBest.bodyweight != null) {
+                                    olderMax - olderBest.bodyweight
+                                } else {
+                                    olderBest.weight
+                                }
+
+                                val recentDisplayWeight = if (isBodyweightExercise && recentBest.bodyweight != null) {
+                                    recentMax - recentBest.bodyweight
+                                } else {
+                                    recentBest.weight
+                                }
+
+                                TrendCalculation(
+                                    olderMax1RM = olderMax,
+                                    recentMax1RM = recentMax,
+                                    percentChange = pctChange,
+                                    olderAddedWeight = olderDisplayWeight,
+                                    recentAddedWeight = recentDisplayWeight
+                                )
                             } else {
-                                recentBest.weight
+                                // Fallback if split resulted in empty half
+                                val first = exerciseWorkouts.first()
+                                val last = exerciseWorkouts.last()
+                                val firstTotalWeight = if (isBodyweightExercise && first.bodyweight != null) first.bodyweight + first.weight else first.weight
+                                val lastTotalWeight = if (isBodyweightExercise && last.bodyweight != null) last.bodyweight + last.weight else last.weight
+                                val first1RM = calculate1RM(firstTotalWeight, first.reps)
+                                val last1RM = calculate1RM(lastTotalWeight, last.reps)
+                                val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
+
+                                val firstDisplayWeight = if (isBodyweightExercise && first.bodyweight != null) {
+                                    first1RM - first.bodyweight
+                                } else {
+                                    first.weight
+                                }
+                                val lastDisplayWeight = if (isBodyweightExercise && last.bodyweight != null) {
+                                    last1RM - last.bodyweight
+                                } else {
+                                    last.weight
+                                }
+
+                                TrendCalculation(first1RM, last1RM, pctChange, firstDisplayWeight, lastDisplayWeight)
                             }
-                            val olderTotalWeight = if (isBodyweightExercise && olderBest.bodyweight != null) {
-                                olderBest.bodyweight + olderBest.weight
-                            } else {
-                                olderBest.weight
-                            }
-
-                            val recentMax = calculate1RM(recentTotalWeight, recentBest.reps)
-                            val olderMax = calculate1RM(olderTotalWeight, olderBest.reps)
-
-                            // Calculate percentage based on e1RM change for all exercises
-                            val pctChange = if (olderMax > 0) ((recentMax - olderMax) / olderMax * 100) else 0f
-
-                            // For bodyweight exercises, store the e1RM equivalent as "added" weight
-                            // (e1RM - bodyweight) to display as "BW+X"
-                            val olderDisplayWeight = if (isBodyweightExercise && olderBest.bodyweight != null) {
-                                olderMax - olderBest.bodyweight
-                            } else {
-                                olderBest.weight
-                            }
-
-                            val recentDisplayWeight = if (isBodyweightExercise && recentBest.bodyweight != null) {
-                                recentMax - recentBest.bodyweight
-                            } else {
-                                recentBest.weight
-                            }
-
-                            TrendCalculation(
-                                olderMax1RM = olderMax,
-                                recentMax1RM = recentMax,
-                                percentChange = pctChange,
-                                olderAddedWeight = olderDisplayWeight,
-                                recentAddedWeight = recentDisplayWeight
-                            )
                         } else {
-                            // Fallback if split resulted in empty half
+                            // Fallback to first-to-last for small datasets (< 4 workouts)
                             val first = exerciseWorkouts.first()
                             val last = exerciseWorkouts.last()
                             val firstTotalWeight = if (isBodyweightExercise && first.bodyweight != null) first.bodyweight + first.weight else first.weight
@@ -812,104 +848,82 @@ class AnalyticsActivity : AppCompatActivity() {
 
                             TrendCalculation(first1RM, last1RM, pctChange, firstDisplayWeight, lastDisplayWeight)
                         }
-                    } else {
-                        // Fallback to first-to-last for small datasets (< 4 workouts)
-                        val first = exerciseWorkouts.first()
+
+                        val e1RMChange = trendCalc.recentMax1RM - trendCalc.olderMax1RM
+
+                        // Check for raw weight PR
+                        val allTimeBestWeight = db.workoutDao().getMaxWeightInRange(
+                            exercise.exerciseName,
+                            0,
+                            endDate,
+                            minReps
+                        ) ?: 0f
+
+                        val isRawWeightPR = exerciseWorkouts.last().weight >= allTimeBestWeight && allTimeBestWeight > 0
+
+                        // Check for e1RM PR
+                        val allTimeWorkouts = db.workoutDao().getWorkoutsInRange(0, endDate)
+                        var allTimeBestE1RM = 0f
+                        for (w in allTimeWorkouts) {
+                            val ex = db.workoutDao().getExercisesForWorkout(w.id)
+                            val matching = ex.firstOrNull { it.exerciseName == exercise.exerciseName } ?: continue
+                            val s = db.workoutDao().getSetsForExercise(matching.id)
+                            val best = s.filter { it.reps >= minReps }.maxByOrNull {
+                                val totalWeight = if (isBodyweightExercise && w.bodyweight != null) w.bodyweight + it.weight else it.weight
+                                calculate1RM(totalWeight, it.reps)
+                            }
+                            if (best != null) {
+                                val totalWeight = if (isBodyweightExercise && w.bodyweight != null) w.bodyweight + best.weight else best.weight
+                                val e1rm = calculate1RM(totalWeight, best.reps)
+                                if (e1rm > allTimeBestE1RM) allTimeBestE1RM = e1rm
+                            }
+                        }
+
                         val last = exerciseWorkouts.last()
-                        val firstTotalWeight = if (isBodyweightExercise && first.bodyweight != null) first.bodyweight + first.weight else first.weight
                         val lastTotalWeight = if (isBodyweightExercise && last.bodyweight != null) last.bodyweight + last.weight else last.weight
-                        val first1RM = calculate1RM(firstTotalWeight, first.reps)
-                        val last1RM = calculate1RM(lastTotalWeight, last.reps)
-                        val pctChange = if (first1RM > 0) ((last1RM - first1RM) / first1RM * 100) else 0f
+                        val lastE1RM = calculate1RM(lastTotalWeight, last.reps)
+                        val isE1RMPR = lastE1RM >= allTimeBestE1RM && allTimeBestE1RM > 0
 
-                        val firstDisplayWeight = if (isBodyweightExercise && first.bodyweight != null) {
-                            first1RM - first.bodyweight
+                        val daysBetween = if (exerciseWorkouts.size > 1) {
+                            (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
                         } else {
-                            first.weight
+                            0
                         }
-                        val lastDisplayWeight = if (isBodyweightExercise && last.bodyweight != null) {
-                            last1RM - last.bodyweight
+                        val avgFrequency = if (exerciseWorkouts.size > 1 && daysBetween > 0) {
+                            daysBetween.toFloat() / (exerciseWorkouts.size - 1)
                         } else {
-                            last.weight
+                            0f
                         }
 
-                        TrendCalculation(first1RM, last1RM, pctChange, firstDisplayWeight, lastDisplayWeight)
+                        trends.add(ExerciseTrend(
+                            exerciseName = exercise.exerciseName,
+                            bodyParts = exerciseWorkouts.first().bodyParts,
+                            setCount = exercise.setCount,
+                            firstWeight = trendCalc.olderMax1RM,
+                            lastWeight = trendCalc.recentMax1RM,
+                            weightChange = e1RMChange,
+                            percentChange = trendCalc.percentChange,
+                            isRawWeightPR = isRawWeightPR,
+                            isE1RMPR = isE1RMPR,
+                            lastWorkoutDate = exerciseWorkouts.last().date,
+                            avgFrequency = avgFrequency,
+                            isBodyweightExercise = isBodyweightExercise,
+                            firstAddedWeight = trendCalc.olderAddedWeight,
+                            lastAddedWeight = trendCalc.recentAddedWeight
+                        ))
                     }
-
-                    val e1RMChange = trendCalc.recentMax1RM - trendCalc.olderMax1RM
-
-                    // Check for raw weight PR
-                    val allTimeBestWeight = db.workoutDao().getMaxWeightInRange(
-                        exercise.exerciseName,
-                        0,
-                        endDate,
-                        minReps
-                    ) ?: 0f
-
-                    val isRawWeightPR = exerciseWorkouts.last().weight >= allTimeBestWeight && allTimeBestWeight > 0
-
-                    // Check for e1RM PR
-                    val allTimeWorkouts = db.workoutDao().getWorkoutsInRange(0, endDate)
-                    var allTimeBestE1RM = 0f
-                    for (w in allTimeWorkouts) {
-                        val ex = db.workoutDao().getExercisesForWorkout(w.id)
-                        val matching = ex.firstOrNull { it.exerciseName == exercise.exerciseName } ?: continue
-                        val s = db.workoutDao().getSetsForExercise(matching.id)
-                        val best = s.filter { it.reps >= minReps }.maxByOrNull {
-                            val totalWeight = if (isBodyweightExercise && w.bodyweight != null) w.bodyweight + it.weight else it.weight
-                            calculate1RM(totalWeight, it.reps)
-                        }
-                        if (best != null) {
-                            val totalWeight = if (isBodyweightExercise && w.bodyweight != null) w.bodyweight + best.weight else best.weight
-                            val e1rm = calculate1RM(totalWeight, best.reps)
-                            if (e1rm > allTimeBestE1RM) allTimeBestE1RM = e1rm
-                        }
-                    }
-
-                    val last = exerciseWorkouts.last()
-                    val lastTotalWeight = if (isBodyweightExercise && last.bodyweight != null) last.bodyweight + last.weight else last.weight
-                    val lastE1RM = calculate1RM(lastTotalWeight, last.reps)
-                    val isE1RMPR = lastE1RM >= allTimeBestE1RM && allTimeBestE1RM > 0
-
-                    val daysBetween = if (exerciseWorkouts.size > 1) {
-                        (exerciseWorkouts.last().date - exerciseWorkouts.first().date) / (1000 * 60 * 60 * 24)
-                    } else {
-                        0
-                    }
-                    val avgFrequency = if (exerciseWorkouts.size > 1 && daysBetween > 0) {
-                        daysBetween.toFloat() / (exerciseWorkouts.size - 1)
-                    } else {
-                        0f
-                    }
-
-                    trends.add(ExerciseTrend(
-                        exerciseName = exercise.exerciseName,
-                        bodyParts = exerciseWorkouts.first().bodyParts,
-                        setCount = exercise.setCount,
-                        firstWeight = trendCalc.olderMax1RM,
-                        lastWeight = trendCalc.recentMax1RM,
-                        weightChange = e1RMChange,
-                        percentChange = trendCalc.percentChange,
-                        isRawWeightPR = isRawWeightPR,
-                        isE1RMPR = isE1RMPR,
-                        lastWorkoutDate = exerciseWorkouts.last().date,
-                        avgFrequency = avgFrequency,
-                        isBodyweightExercise = isBodyweightExercise,
-                        firstAddedWeight = trendCalc.olderAddedWeight,
-                        lastAddedWeight = trendCalc.recentAddedWeight
-                    ))
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
-        }
 
-        // Sort by most recent workout first, then PRs, then % change
-        return trends.sortedWith(
-            compareByDescending<ExerciseTrend> { it.lastWorkoutDate }
-                .thenByDescending { it.isRawWeightPR || it.isE1RMPR }
-                .thenByDescending { it.percentChange }
-        )
+            // Sort by most recent workout first, then PRs, then % change
+            trends.sortedWith(
+                compareByDescending<ExerciseTrend> { it.lastWorkoutDate }
+                    .thenByDescending { it.isRawWeightPR || it.isE1RMPR }
+                    .thenByDescending { it.percentChange }
+            )
+        }
     }
 
     private fun displayTrends(trends: List<ExerciseTrend>) {
@@ -1066,10 +1080,12 @@ class AnalyticsActivity : AppCompatActivity() {
     private fun showWorkoutSelectionDialog(workoutIds: List<Long>, date: Long) {
         lifecycleScope.launch {
             val workoutLabels = workoutIds.mapIndexed { index, workoutId ->
-                val workout = db.workoutDao().getWorkoutById(workoutId)
-
-                val exercises = db.workoutDao().getExercisesForWorkout(workoutId)
-
+                val workout = withContext(Dispatchers.IO) {
+                    db.workoutDao().getWorkoutById(workoutId)
+                }
+                val exercises = withContext(Dispatchers.IO) {
+                    db.workoutDao().getExercisesForWorkout(workoutId)
+                }
                 val exerciseCount = exercises.size
                 "Workout ${index + 1} ($exerciseCount exercises)"
             }.toTypedArray()

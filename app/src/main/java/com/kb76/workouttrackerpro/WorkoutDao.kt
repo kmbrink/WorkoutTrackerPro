@@ -23,6 +23,10 @@ interface WorkoutDao {
     @Query("SELECT * FROM exercises WHERE workoutId = :workoutId ORDER BY `order`, id")
     suspend fun getExercisesForWorkout(workoutId: Long): List<Exercise>
 
+    // NEW: helper to append new exercises at the bottom of a workout
+    // @Query("SELECT COALESCE(MAX(`order`), -1) FROM exercises WHERE workoutId = :workoutId")
+    //suspend fun getMaxExerciseOrderForWorkout(workoutId: Long): Int
+
     // Flow version for reactive UI updates
     @Query("SELECT * FROM exercises WHERE workoutId = :workoutId ORDER BY `order`, id")
     fun observeExercisesForWorkout(workoutId: Long): Flow<List<Exercise>>
@@ -243,98 +247,50 @@ interface WorkoutDao {
         INNER JOIN exercise_sets es ON e.id = es.exerciseId
         LEFT JOIN exercise_names en ON e.exerciseName = en.fullName
         WHERE w.date >= :startDate AND w.date <= :endDate
-        AND en.category IS NOT NULL
         AND es.setType != 'warmup'
         GROUP BY en.category
         ORDER BY setCount DESC
     """)
     suspend fun getCategoryStats(startDate: Long, endDate: Long): List<CategoryStat>
 
-    // Get exercise progression summary (first and last workout dates)
+    // Get first and last workout for each exercise in date range
     @Query("""
-        SELECT 
-            e.exerciseName,
-            MIN(w.date) as firstDate,
-            MAX(w.date) as lastDate
-        FROM exercises e
-        INNER JOIN workouts w ON e.workoutId = w.id
-        WHERE e.exerciseName = :exerciseName
-    """)
-    suspend fun getExerciseProgressionSummary(exerciseName: String): ExerciseProgressionSummary?
-
-    // Get set count for an exercise in a date range
-    @Query("""
-        SELECT e.exerciseName, COUNT(es.id) as setCount
-        FROM exercises e
-        INNER JOIN workouts w ON e.workoutId = w.id
-        INNER JOIN exercise_sets es ON e.id = es.exerciseId
-        WHERE e.exerciseName = :exerciseName
-        AND w.date >= :startDate AND w.date <= :endDate
-        AND es.setType != 'warmup'
-        GROUP BY e.exerciseName
-    """)
-    suspend fun getExerciseSetCount(exerciseName: String, startDate: Long, endDate: Long): ExerciseSetCount?
-
-    // Get date range for an exercise
-    @Query("""
-        SELECT MIN(w.date) as firstDate, MAX(w.date) as lastDate
-        FROM exercises e
-        INNER JOIN workouts w ON e.workoutId = w.id
-        WHERE e.exerciseName = :exerciseName
-    """)
-    suspend fun getExerciseDateRange(exerciseName: String): ExerciseDateRange?
-
-    // Get all sets for an exercise within a date range
-    @Query("""
-        SELECT es.*, w.date as workoutDate
-        FROM exercise_sets es
-        INNER JOIN exercises e ON es.exerciseId = e.id
-        INNER JOIN workouts w ON e.workoutId = w.id
-        WHERE e.exerciseName = :exerciseName
-        AND w.date >= :startDate AND w.date <= :endDate
-        ORDER BY w.date ASC, es.setNumber ASC
-    """)
-    suspend fun getSetsForExerciseInRange(exerciseName: String, startDate: Long, endDate: Long): List<ExerciseSet>
-
-    // Get maximum weight lifted in a date range (for a specific rep range)
-    @Query("""
-        SELECT MAX(es.weight)
-        FROM exercise_sets es
-        INNER JOIN exercises e ON es.exerciseId = e.id
-        INNER JOIN workouts w ON e.workoutId = w.id
-        WHERE e.exerciseName = :exerciseName
-        AND w.date >= :startDate AND w.date <= :endDate
-        AND es.reps >= :minReps
-    """)
-    suspend fun getMaxWeightInRange(exerciseName: String, startDate: Long, endDate: Long, minReps: Int): Float?
-
-    @Query("""
-        SELECT es.id, es.exerciseId, es.setNumber, es.reps, es.weight, w.date as workoutDate
-        FROM exercise_sets es
-        INNER JOIN exercises e ON es.exerciseId = e.id
-        INNER JOIN workouts w ON e.workoutId = w.id
-        WHERE e.exerciseName = :exerciseName
-        AND w.date >= :startDate AND w.date <= :endDate
-        AND es.reps >= :minReps
-        ORDER BY es.weight DESC, es.reps DESC
-        LIMIT 1
-    """)
-    suspend fun getBestSetInRange(exerciseName: String, startDate: Long, endDate: Long, minReps: Int): SetWithDate?
-
-    @Query("""
-        SELECT DISTINCT
-            e.exerciseName,
-            e.bodyParts,
-            w.date as date
+        SELECT e.exerciseName,
+               MIN(w.date) as firstDate,
+               MAX(w.date) as lastDate
         FROM exercises e
         INNER JOIN workouts w ON e.workoutId = w.id
         WHERE w.date >= :startDate AND w.date <= :endDate
         GROUP BY e.exerciseName
-        ORDER BY w.date DESC
+        ORDER BY e.exerciseName
     """)
-    suspend fun getExercisesInRange(startDate: Long, endDate: Long): List<ExerciseInRange>
+    suspend fun getExerciseProgressionSummaries(startDate: Long, endDate: Long): List<ExerciseProgressionSummary>
 
-    // ========== EXERCISE MANAGEMENT ==========
+    // Get max weight for an exercise on a specific date
+    @Query("""
+        SELECT MAX(es.weight) FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName AND w.date = :date
+    """)
+    suspend fun getMaxWeightForExerciseOnDate(exerciseName: String, date: Long): Float?
+
+    @Query("""
+    SELECT * FROM exercise_names 
+    ORDER BY 
+        CASE category
+            WHEN 'Chest' THEN 1
+            WHEN 'Back' THEN 2
+            WHEN 'Legs' THEN 3
+            WHEN 'Shoulders' THEN 4
+            WHEN 'Arms' THEN 5
+            WHEN 'Core' THEN 6
+            WHEN 'Other' THEN 7
+            ELSE 8
+        END,
+        fullName
+""")
+    suspend fun getAllExerciseNamesSync(): List<ExerciseName>
 
     @Query("SELECT COUNT(*) FROM exercises WHERE exerciseName = :exerciseName")
     suspend fun countExerciseUsage(exerciseName: String): Int
@@ -346,8 +302,6 @@ interface WorkoutDao {
     // Get all exercise names except a specific one (for merge target selection)
     @Query("SELECT * FROM exercise_names WHERE fullName != :excludeName ORDER BY category, fullName")
     suspend fun getAllExerciseNamesExcept(excludeName: String): List<ExerciseName>
-
-    // ========== CATEGORY FIX FUNCTIONS ==========
 
     // Fix categories - convert body part names to proper categories
     @Query("UPDATE exercise_names SET category = 'Arms' WHERE category IN ('Biceps', 'Triceps', 'Forearms')")
@@ -397,6 +351,54 @@ interface WorkoutDao {
         LIMIT :limit
     """)
     suspend fun getTopExercisesBySetCount(startDate: Long, endDate: Long, limit: Int): List<ExerciseSetCount>
+
+    @Query("""
+        SELECT 
+            MIN(w.date) as firstDate,
+            MAX(w.date) as lastDate
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName
+        AND w.date >= :startDate AND w.date <= :endDate
+    """)
+    suspend fun getExerciseDateRange(exerciseName: String, startDate: Long, endDate: Long): ExerciseDateRange?
+
+    @Query("""
+        SELECT MAX(es.weight) 
+        FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName 
+        AND w.date >= :startDate AND w.date <= :endDate
+        AND es.reps >= :minReps
+    """)
+    suspend fun getMaxWeightInRange(exerciseName: String, startDate: Long, endDate: Long, minReps: Int): Float?
+
+    @Query("""
+        SELECT es.id, es.exerciseId, es.setNumber, es.reps, es.weight, w.date as workoutDate
+        FROM exercise_sets es
+        INNER JOIN exercises e ON es.exerciseId = e.id
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE e.exerciseName = :exerciseName
+        AND w.date >= :startDate AND w.date <= :endDate
+        AND es.reps >= :minReps
+        ORDER BY es.weight DESC, es.reps DESC
+        LIMIT 1
+    """)
+    suspend fun getBestSetInRange(exerciseName: String, startDate: Long, endDate: Long, minReps: Int): SetWithDate?
+
+    @Query("""
+        SELECT DISTINCT
+            e.exerciseName,
+            e.bodyParts,
+            w.date as date
+        FROM exercises e
+        INNER JOIN workouts w ON e.workoutId = w.id
+        WHERE w.date >= :startDate AND w.date <= :endDate
+        GROUP BY e.exerciseName
+        ORDER BY w.date DESC
+    """)
+    suspend fun getExercisesInRange(startDate: Long, endDate: Long): List<ExerciseInRange>
 
     // ========== DATA CLASSES ==========
 
@@ -544,71 +546,5 @@ interface WorkoutDao {
         val bodyweight: Float
     )
 
-    // ============================================
-    // SYNCHRONOUS QUERY METHODS FOR EXPORT/IMPORT
-    // ============================================
 
-    /**
-     * Get all workouts synchronously (for export)
-     */
-    @Query("SELECT * FROM workouts ORDER BY date DESC")
-    fun getAllWorkoutsSync(): List<Workout>
-
-    /**
-     * Get all exercises synchronously (for export)
-     */
-    @Query("SELECT * FROM exercises ORDER BY workoutId, `order`")
-    fun getAllExercisesSync(): List<Exercise>
-
-    /**
-     * Get all sets synchronously (for export)
-     */
-    @Query("SELECT * FROM exercise_sets ORDER BY exerciseId, setNumber")
-    fun getAllSetsSync(): List<ExerciseSet>
-
-    /**
-     * Get all exercise names synchronously (for export)
-     */
-    @Query("SELECT * FROM exercise_names ORDER BY fullName")
-    fun getAllExerciseNamesSync(): List<ExerciseName>
-
-    /**
-     * Get workout count synchronously
-     */
-    @Query("SELECT COUNT(*) FROM workouts")
-    fun getWorkoutCountSync(): Int
-
-    // ============================================
-    // INSERT METHODS FOR IMPORT - PRESERVE IDs FROM BACKUP
-    // ============================================
-
-    /**
-     * Insert workout for import (preserves ID from backup)
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertWorkoutForImport(workout: Workout): Long
-
-    /**
-     * Insert exercise for import (preserves ID from backup)
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertExerciseForImport(exercise: Exercise): Long
-
-    /**
-     * Insert set for import (preserves ID from backup)
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertSetForImport(set: ExerciseSet): Long
-
-    /**
-     * Insert exercise name for import (preserves all fields)
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertExerciseNameForImport(exerciseName: ExerciseName): Long
-
-    /**
-     * Insert body part for import
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertBodyPartForImport(bodyPart: BodyPart): Long
 }
